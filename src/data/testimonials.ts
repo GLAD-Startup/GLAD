@@ -47,4 +47,52 @@ export const testimonialsData: TestimonialItem[] = [
     avatarSrc: '/clients/earth-travels.png',
     verified: true,
   },
+  {
+    id: '04',
+    name: 'Raj Chaudhary',
+    role: 'Founder & Director · Shri Yamuna Infra',
+    company: 'Shri Yamuna Infra',
+    clientName: 'Shri Yamuna Infra',
+    quote:
+      'The custom real estate CRM and companion app built for Shri Yamuna Infra streamlined buyer inquiries, site visit scheduling, and unit inventory across our Vrindavan communities like Tulsi Wings — giving our team complete clarity from first inquiry to possession.',
+    outcome: '2.5x Faster Deal Closures',
+    avatarSrc: '/clients/yamuna-infra-alt.svg',
+    verified: true,
+  },
+  {
+    id: '05',
+    name: 'Prince Agrawal',
+    role: 'CEO · Shri Bhagwat Group (Brij Properties)',
+    company: 'Brij Properties',
+    clientName: 'Brij Properties',
+    quote:
+      'Our Brij Properties CRM and mobile app unified plot inventory, broker follow-ups, and customer booking ledgers across our Mathura, Vrindavan, and Govardhan townships — replacing scattered spreadsheets with real-time pipeline control.',
+    outcome: '100% Real-Time Plot Inventory',
+    avatarSrc: '/clients/brij-properties.webp',
+    verified: true,
+  },
+  {
+    id: '06',
+    name: 'Dinesh Singh Rajput',
+    role: 'Founder & Principal Educator · Quick2Learn',
+    company: 'Quick2Learn',
+    clientName: 'Quick2Learn',
+    quote:
+      'The Quick2Learn website and student app brought our 25+ years of Maths and Science coaching in Mathura online — making batch discovery, free revision lectures, and parent inquiries effortless across CBSE and ICSE classes.',
+    outcome: '2x Student Batch Inquiries',
+    avatarSrc: '/clients/quick2learn.png',
+    verified: true,
+  },
+  {
+    id: '07',
+    name: 'Madhav Pandit Ji',
+    role: 'Braj Pilgrimage Guide · Vrindavan Guide',
+    company: 'Vrindavan Guide',
+    clientName: 'Vrindavan Guide',
+    quote:
+      'Having a dedicated bilingual website built for pilgrims visiting Vrindavan, Mathura, and Govardhan transformed how devotees discover our Braj Yatra itineraries and book personal temple darshan tours directly on WhatsApp.',
+    outcome: 'Direct Pilgrim Bookings Worldwide',
+    avatarSrc: '/clients/vrindavan-guide-icon.png',
+    verified: true,
+  },
 ];

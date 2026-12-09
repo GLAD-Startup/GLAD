@@ -10,46 +10,52 @@ import Marquee from '@/components/ui/Marquee';
 import { testimonialsData, TestimonialItem } from '@/data/testimonials';
 
 // Named constant for easy tuning of total pin scroll distance
-const PIN_DISTANCE = '+=1800';
+const PIN_DISTANCE = '+=3400';
 
 const useIsomorphicLayoutEffect =
   typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
+type Lane = 'left' | 'right' | 'center';
+
 interface CardConfig {
   item: TestimonialItem;
-  x: number;
+  lane: Lane;
   fromY: string;
   toY: string;
   startProgress: number;
   endProgress: number;
 }
 
-const cardConfigs: CardConfig[] = [
-  {
-    item: testimonialsData[0], // Prayas NGO Team
-    x: 130,
-    fromY: '110vh',
-    toY: '-100vh',
-    startProgress: 0.05,
-    endProgress: 0.65,
-  },
-  {
-    item: testimonialsData[1], // Rakesh Khetan (GLA Canteen)
-    x: 880,
-    fromY: '120vh',
-    toY: '-105vh',
-    startProgress: 0.20,
-    endProgress: 0.78,
-  },
-  {
-    item: testimonialsData[2], // Nitesh Khandelwal (Earth Travels)
-    x: 505,
-    fromY: '125vh',
-    toY: '-100vh',
-    startProgress: 0.35,
-    endProgress: 0.88,
-  },
-];
+const LANE_LEFT_STYLES: Record<Lane, string> = {
+  left: 'clamp(40px, 6vw, 120px)',
+  right: 'calc(100% - clamp(460px, 34vw, 520px))',
+  center: 'calc(50% - clamp(220px, 16vw, 240px))',
+};
+
+const LANES: Lane[] = ['left', 'right', 'center'];
+
+const cardConfigs: CardConfig[] = testimonialsData.map((item, idx) => {
+  const lane = LANES[idx % LANES.length];
+  const step = 0.10;
+  const duration = 0.34;
+  const startProgress = Number((0.02 + idx * step).toFixed(2));
+  const endProgress = Number((startProgress + duration).toFixed(2));
+  const yOffsets = [
+    { fromY: '110vh', toY: '-100vh' },
+    { fromY: '115vh', toY: '-105vh' },
+    { fromY: '120vh', toY: '-100vh' },
+  ];
+  const { fromY, toY } = yOffsets[idx % yOffsets.length];
+
+  return {
+    item,
+    lane,
+    fromY,
+    toY,
+    startProgress,
+    endProgress,
+  };
+});
 
 function TestimonialCardBody({ item }: { item: TestimonialItem }) {
   return (
@@ -73,13 +79,13 @@ function TestimonialCardBody({ item }: { item: TestimonialItem }) {
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3.5">
           {/* Avatar */}
-          <div className="w-[50px] h-[50px] sm:w-[54px] sm:h-[54px] rounded-[10px] overflow-hidden relative shrink-0 bg-white/5 border border-white/12">
+          <div className="w-[50px] h-[50px] sm:w-[54px] sm:h-[54px] rounded-[10px] overflow-hidden relative shrink-0 bg-[#FBFBF9] border border-white/12">
             <Image
               src={item.avatarSrc}
               alt={item.name}
               fill
               unoptimized
-              className="object-cover block"
+              className="object-contain block"
             />
           </div>
 
@@ -127,9 +133,7 @@ export default function Testimonials() {
   const marqueeDriftRef = useRef<HTMLDivElement>(null);
   const marqueeLoopRef = useRef<HTMLDivElement>(null);
 
-  const card1Ref = useRef<HTMLDivElement>(null);
-  const card2Ref = useRef<HTMLDivElement>(null);
-  const card3Ref = useRef<HTMLDivElement>(null);
+  const cardRefs = useRef<(HTMLDivElement | null)[]>([]);
 
   useIsomorphicLayoutEffect(() => {
     gsap.registerPlugin(ScrollTrigger);
@@ -137,7 +141,7 @@ export default function Testimonials() {
     const container = containerRef.current;
     if (!container) return;
 
-    const cardElements = [card1Ref.current, card2Ref.current, card3Ref.current];
+    const cardElements = cardRefs.current;
 
     const ctx = gsap.context(() => {
       // 1. Infinite Base Marquee loop on inner track (.marquee-loop)
@@ -332,32 +336,18 @@ export default function Testimonials() {
               WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, black 80px, black calc(100% - 80px), transparent 100%)',
             }}
           >
-            {/* Card 1: Prayas NGO Team (Left-anchored with 40px+ margin) */}
-            <div
-              ref={card1Ref}
-              style={{ left: 'clamp(40px, 6vw, 120px)' }}
-              className="absolute top-0 w-[440px] xl:w-[480px] pointer-events-auto"
-            >
-              <TestimonialCardBody item={cardConfigs[0].item} />
-            </div>
-
-            {/* Card 2: Rakesh Khetan — GLA Canteen (Right-anchored with 40px+ margin) */}
-            <div
-              ref={card2Ref}
-              style={{ left: 'calc(100% - clamp(460px, 34vw, 520px))' }}
-              className="absolute top-0 w-[440px] xl:w-[480px] pointer-events-auto"
-            >
-              <TestimonialCardBody item={cardConfigs[1].item} />
-            </div>
-
-            {/* Card 3: Nitesh Khandelwal — Earth Travels (Center-anchored) */}
-            <div
-              ref={card3Ref}
-              style={{ left: 'calc(50% - clamp(220px, 16vw, 240px))' }}
-              className="absolute top-0 w-[440px] xl:w-[480px] pointer-events-auto"
-            >
-              <TestimonialCardBody item={cardConfigs[2].item} />
-            </div>
+            {cardConfigs.map((config, idx) => (
+              <div
+                key={config.item.id}
+                ref={(el) => {
+                  cardRefs.current[idx] = el;
+                }}
+                style={{ left: LANE_LEFT_STYLES[config.lane] }}
+                className="absolute top-0 w-[440px] xl:w-[480px] pointer-events-auto"
+              >
+                <TestimonialCardBody item={config.item} />
+              </div>
+            ))}
           </div>
         </div>
 
@@ -378,7 +368,7 @@ export default function Testimonials() {
 
           {/* Stacked Cards with responsive gap */}
           <div className="flex flex-col gap-8 sm:gap-10 md:gap-12 w-full max-w-[540px] mx-auto">
-            {testimonialsData.slice(0, 3).map((item) => (
+            {testimonialsData.map((item) => (
               <TestimonialCardBody key={item.id} item={item} />
             ))}
           </div>
