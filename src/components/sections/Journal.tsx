@@ -31,6 +31,7 @@ export const articleConfigs: ArticleCardConfig[] = [
   { id: 3, coverW: 660, coverH: 550, x: 96, y: 1470 },
   { id: 4, coverW: 728, coverH: 600, x: 28, y: 2130 },
   { id: 5, coverW: 690, coverH: 578, x: 66, y: 2820 },
+  { id: 6, coverW: 712, coverH: 590, x: 44, y: 3510 },
 ];
 
 export interface JournalProps {
@@ -227,7 +228,7 @@ export default function Journal({ isListingPage = false }: JournalProps) {
           ref={cardsContainerRef}
           className={`relative w-full py-10 md:py-16 xl:py-0 px-[20px] md:px-[28px] xl:px-[40px] flex flex-col xl:block gap-8 sm:gap-12 md:gap-16 xl:gap-0 ${
             isListingPage
-              ? 'h-auto xl:h-[3620px]'
+              ? 'h-auto xl:h-[4290px]'
               : 'h-auto xl:h-[2240px]'
           }`}
         >

@@ -2,12 +2,15 @@
 
 import React, { useEffect, useLayoutEffect, useRef, useState, useCallback } from 'react';
 import gsap from 'gsap';
-import { cyclingWords } from '@/data/site';
+import { cyclingWords, festiveCyclingWords } from '@/data/site';
+import { useFestive } from '@/lib/festive';
 
 const useIsomorphicLayoutEffect =
   typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 export default function CyclingWord() {
+  const isFestive = useFestive();
+  const words = isFestive ? festiveCyclingWords : cyclingWords;
   const [reducedMotion, setReducedMotion] = useState(false);
 
   const wrapperRef = useRef<HTMLSpanElement>(null);
@@ -37,7 +40,7 @@ export default function CyclingWord() {
       widths.push(Math.max(20, Math.round(rect.width * 100) / 100));
     });
 
-    if (widths.length === cyclingWords.length) {
+    if (widths.length === words.length) {
       measuredWidthsRef.current = widths;
 
       // Apply current word width immediately to wrapper and underline
@@ -49,7 +52,7 @@ export default function CyclingWord() {
         underlineRef.current.style.width = `${currentWidth}px`;
       }
     }
-  }, []);
+  }, [words]);
 
   const transitionRef = useRef<() => void>(() => {});
 
@@ -64,10 +67,10 @@ export default function CyclingWord() {
     if (isPausedRef.current) return;
 
     const currentIdx = wordIndexRef.current;
-    const nextIdx = (currentIdx + 1) % cyclingWords.length;
+    const nextIdx = (currentIdx + 1) % words.length;
 
     // Ensure we have measured widths
-    if (!measuredWidthsRef.current || measuredWidthsRef.current.length < cyclingWords.length) {
+    if (!measuredWidthsRef.current || measuredWidthsRef.current.length < words.length) {
       measureAllWidths();
     }
 
@@ -88,7 +91,7 @@ export default function CyclingWord() {
       120;
 
     // Prepare next word DOM text & starting transform
-    nextEl.textContent = cyclingWords[nextIdx];
+    nextEl.textContent = words[nextIdx];
     gsap.set(nextEl, { yPercent: 100, opacity: 0 });
 
     // Kill any existing timeline
@@ -99,7 +102,7 @@ export default function CyclingWord() {
     const tl = gsap.timeline({
       onComplete: () => {
         // Swap DOM content so current becomes next and state is clean
-        currentEl.textContent = cyclingWords[nextIdx];
+        currentEl.textContent = words[nextIdx];
         gsap.set(currentEl, { yPercent: 0, opacity: 1 });
         gsap.set(nextEl, { yPercent: 100, opacity: 0 });
         wordIndexRef.current = nextIdx;
@@ -147,7 +150,7 @@ export default function CyclingWord() {
     );
 
     tlRef.current = tl;
-  }, [measureAllWidths]);
+  }, [words, measureAllWidths]);
 
   useEffect(() => {
     transitionRef.current = transitionToNextWord;
@@ -158,6 +161,27 @@ export default function CyclingWord() {
     if (mediaQuery.matches) {
       setReducedMotion(true);
       return;
+    }
+
+    if (tlRef.current) {
+      tlRef.current.kill();
+      tlRef.current = null;
+    }
+    if (timeoutRef.current) {
+      clearTimeout(timeoutRef.current);
+      timeoutRef.current = null;
+    }
+    isStartedRef.current = false;
+    isPausedRef.current = false;
+    wordIndexRef.current = 0;
+    measuredWidthsRef.current = [];
+    if (currentWordRef.current) {
+      currentWordRef.current.textContent = words[0];
+      gsap.set(currentWordRef.current, { yPercent: 0, opacity: 1 });
+    }
+    if (nextWordRef.current) {
+      nextWordRef.current.textContent = words[1 % words.length];
+      gsap.set(nextWordRef.current, { yPercent: 100, opacity: 0 });
     }
 
     // Initial measurement pass
@@ -190,16 +214,18 @@ export default function CyclingWord() {
     };
 
     // Listen for completion of HeroIntro sequence
+    let introTimer: NodeJS.Timeout | null = null;
     const handleIntroComplete = () => {
       isPausedRef.current = false;
-      setTimeout(startCycle, 600);
+      introTimer = setTimeout(startCycle, 600);
     };
     window.addEventListener('glad-intro-complete', handleIntroComplete);
 
     // Fallback: If intro is already played or skipped, start after 600ms from mount
+    let idleStartTimer: NodeJS.Timeout | null = null;
     const isArmed = document.documentElement.classList.contains('intro-armed');
     if (!isArmed) {
-      setTimeout(startCycle, 600);
+      idleStartTimer = setTimeout(startCycle, 600);
     }
 
     // Safety fallback: Always ensure cycle starts after intro max expected duration (4.5s)
@@ -258,6 +284,8 @@ export default function CyclingWord() {
     return () => {
       clearTimeout(resizeTimer);
       clearTimeout(safetyTimer);
+      if (introTimer) clearTimeout(introTimer);
+      if (idleStartTimer) clearTimeout(idleStartTimer);
       window.removeEventListener('resize', handleResize);
       window.removeEventListener('glad-intro-complete', handleIntroComplete);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
@@ -265,7 +293,7 @@ export default function CyclingWord() {
       if (timeoutRef.current) clearTimeout(timeoutRef.current);
       if (tlRef.current) tlRef.current.kill();
     };
-  }, [measureAllWidths, transitionToNextWord]);
+  }, [words, measureAllWidths, transitionToNextWord]);
 
   // Reduced motion: static first word with underline rule
   if (reducedMotion) {
@@ -279,7 +307,7 @@ export default function CyclingWord() {
             fontSize: '1.05em',
           }}
         >
-          {cyclingWords[0]}
+          {words[0]}
         </span>
         <span
           className="absolute left-0 bottom-[-3px] md:bottom-[-4px] w-full h-[1.5px] sm:h-[2px] md:h-[2.5px] lg:h-[3px] bg-fg rounded-[1px] pointer-events-none"
@@ -291,7 +319,7 @@ export default function CyclingWord() {
 
   return (
     <>
-      <span className="sr-only">{cyclingWords[0]}</span>
+      <span className="sr-only">{words[0]}</span>
       <span
         ref={wrapperRef}
         aria-live="off"
@@ -316,7 +344,7 @@ export default function CyclingWord() {
               lineHeight: 1.25,
             }}
           >
-            {cyclingWords[0]}
+            {words[0]}
           </span>
 
           {/* Incoming Word (positioned absolute within mask) */}
@@ -330,7 +358,7 @@ export default function CyclingWord() {
               lineHeight: 1.25,
             }}
           >
-            {cyclingWords[1]}
+            {words[1]}
           </span>
         </span>
 
@@ -356,7 +384,7 @@ export default function CyclingWord() {
           whiteSpace: 'nowrap',
         }}
       >
-        {cyclingWords.map((word, idx) => (
+        {words.map((word, idx) => (
           <span
             key={idx}
             data-measure-idx={idx}

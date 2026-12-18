@@ -16,6 +16,40 @@ import Faq from '@/components/sections/Faq';
 import Footer from '@/components/layout/Footer';
 import InsightPipelineCard from '@/components/insights/InsightPipelineCard';
 
+const INLINE_LINK_RE = /\[([^\]]+)\]\((\/[^)\s]+)\)/g;
+
+function renderInlineLinks(text?: string): React.ReactNode {
+  if (!text || !text.includes('](')) return text;
+
+  const nodes: React.ReactNode[] = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  INLINE_LINK_RE.lastIndex = 0;
+
+  while ((match = INLINE_LINK_RE.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      nodes.push(text.slice(lastIndex, match.index));
+    }
+    const [, label, href] = match;
+    nodes.push(
+      <Link
+        key={`${match.index}-${href}`}
+        href={href}
+        className="text-fg underline decoration-accent/60 underline-offset-4 hover:text-accent transition-colors font-medium"
+      >
+        {label}
+      </Link>
+    );
+    lastIndex = match.index + match[0].length;
+  }
+
+  if (lastIndex < text.length) {
+    nodes.push(text.slice(lastIndex));
+  }
+
+  return nodes.length > 0 ? nodes : text;
+}
+
 export interface ArticleDetailClientProps {
   article: ArticleItem;
 }
@@ -201,7 +235,7 @@ export default function ArticleDetailClient({ article }: ArticleDetailClientProp
             if (sec.type === 'paragraph') {
               return (
                 <p key={sIdx} className="t-body text-fg-muted leading-[1.65]">
-                  {sec.text}
+                  {renderInlineLinks(sec.text)}
                 </p>
               );
             }
@@ -261,7 +295,7 @@ export default function ArticleDetailClient({ article }: ArticleDetailClientProp
                   {sec.items.map((item, iIdx) => (
                     <div key={iIdx} className="flex items-start gap-3 text-[14.5px] text-fg-muted leading-relaxed">
                       <Check className="w-4 h-4 text-accent shrink-0 mt-1" />
-                      <span>{item}</span>
+                      <span>{renderInlineLinks(item)}</span>
                     </div>
                   ))}
                 </div>
@@ -279,7 +313,7 @@ export default function ArticleDetailClient({ article }: ArticleDetailClientProp
                       <span className="font-mono text-[13px] font-semibold text-accent">
                         {String(iIdx + 1).padStart(2, '0')}
                       </span>
-                      <span>{item}</span>
+                      <span>{renderInlineLinks(item)}</span>
                     </div>
                   ))}
                 </div>
@@ -344,7 +378,7 @@ export default function ArticleDetailClient({ article }: ArticleDetailClientProp
                       )}
                     >
                       <p className="t-body-sm text-fg-muted leading-relaxed">
-                        {faq.answer}
+                        {renderInlineLinks(faq.answer)}
                       </p>
                     </div>
                   </div>

@@ -23,6 +23,30 @@ export const cyclingWords = [
   'गुणवत्ता',
 ] as const;
 
+export const festiveCyclingWords = [
+  'उमंग',
+  'आनंद',
+  'कृतज्ञता',
+  'शुभारंभ',
+] as const;
+
+export interface HolidayHoursConfig {
+  closedDates: readonly string[];
+  message: string;
+}
+
+export const holidayHours: HolidayHoursConfig = {
+  closedDates: [],
+  message: '',
+};
+
+export const calCtaLabels = {
+  festive: 'Plan your 2027 build',
+  intro: 'Book a Call',
+  footer: 'Book a Discovery Call',
+  floating: 'Book a Call',
+} as const;
+
 export const siteConfig = {
   name: 'GLAD Studio',
   tagline: 'Web, Mobile & AI Product Engineering',
@@ -89,6 +113,7 @@ export const siteConfig = {
     wordRail: ['Independent', 'Senior Team', 'Multidisciplinary', 'India-Based'],
     mission:
       'An engineering-focused software and AI product studio building custom digital products, SaaS platforms, AI systems, and business automation solutions.',
+    /** Static SSR fallback copyright; client renders visitor local year dynamically via useVisitorYear() */
     copyright: '© 2026 GLAD Studio',
   },
 };

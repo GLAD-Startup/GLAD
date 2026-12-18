@@ -6,6 +6,7 @@ export interface EngagementTier {
   tagline: string;
   description: string;
   badge?: string;
+  seasonalNote?: string;
   activeFeaturesCount: number;
   features: string[];
 }
@@ -37,6 +38,7 @@ export const engagementTiers: EngagementTier[] = [
     timeline: '6 – 16 weeks',
     tagline: 'Custom engineering tailored around your roadmap',
     badge: 'Recommended',
+    seasonalNote: 'TODO: offer from founders',
     description: 'For growing teams requiring a full-scale platform. We engineer strictly around your milestone outcomes rather than billing inflated agency hours.',
     activeFeaturesCount: 6,
     features: [

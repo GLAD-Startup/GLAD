@@ -9,6 +9,7 @@ import { siteConfig } from '@/data/site';
 import { openCalModal } from '@/components/providers/CalProvider';
 import { HollySprig, NavFairyLights, SnowflakeMark } from '@/components/christmas/ChristmasElements';
 import SnowCap from '@/components/christmas/SnowCap';
+import { useFestive, useFestiveSubtitle } from '@/lib/festive';
 
 interface RollingNavLinkProps {
   href: string;
@@ -123,6 +124,28 @@ const productDropdownItems = [
 
 export default function Nav() {
   const pathname = usePathname();
+  const isFestive = useFestive();
+  const subtitleInfo = useFestiveSubtitle();
+
+  const renderFestiveSubtitleSuffix = () => {
+    if (!isFestive) return null;
+    if (subtitleInfo.kind === 'countdown') {
+      return (
+        <>
+          {' · '}Festive Edition · {subtitleInfo.days} days to{' '}
+          {subtitleInfo.targetYear}
+        </>
+      );
+    }
+    if (subtitleInfo.kind === 'last-day') {
+      return <>{' · '}Last day of {subtitleInfo.year}</>;
+    }
+    return (
+      <>
+        {' · '}Festive Edition · <span lang="hi">बड़ा दिन</span>
+      </>
+    );
+  };
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [navVisible, setNavVisible] = useState(true);
   const [isProductsOpen, setIsProductsOpen] = useState(false);
@@ -482,8 +505,9 @@ export default function Nav() {
                   Based in {siteConfig.location.city} <span lang="hi">{siteConfig.location.countryHi}</span>
                 </span>
               </span>
-              <span className="text-[13px] font-normal text-fg-muted leading-tight">
-                Software &amp; AI Product Studio · Festive Edition
+              <span className="text-[13px] font-normal text-fg-muted leading-tight whitespace-nowrap">
+                Software &amp; AI Product Studio
+                {renderFestiveSubtitleSuffix()}
               </span>
             </div>
 
@@ -645,7 +669,8 @@ export default function Nav() {
                   Based in {siteConfig.location.city} <span lang="hi">{siteConfig.location.countryHi}</span>
                 </span>
                 <span className="text-[12px] text-fg-muted block mt-0.5">
-                  Software & AI Product Studio
+                  Software &amp; AI Product Studio
+                  {renderFestiveSubtitleSuffix()}
                 </span>
               </div>
               <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-accent/10 text-[10.5px] font-mono text-accent">

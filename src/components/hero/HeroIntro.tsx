@@ -8,7 +8,25 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
  * Set this constant to true to play the intro animation on every single page load / refresh.
  * When false, the intro runs once per session via sessionStorage('glad-intro-played').
  */
-export const PLAY_INTRO_EVERY_LOAD = true;
+export const PLAY_INTRO_EVERY_LOAD = false;
+
+const INTRO_STORAGE_KEY = 'glad-intro-played';
+
+function readIntroPlayed(): boolean {
+  try {
+    return Boolean(window.sessionStorage.getItem(INTRO_STORAGE_KEY));
+  } catch {
+    return false;
+  }
+}
+
+function markIntroPlayed(): void {
+  try {
+    window.sessionStorage.setItem(INTRO_STORAGE_KEY, 'true');
+  } catch {
+    // Ignore storage errors in restricted contexts
+  }
+}
 
 const useIsomorphicLayoutEffect =
   typeof window !== 'undefined' ? useLayoutEffect : useEffect;
@@ -27,9 +45,7 @@ export default function HeroIntro({ children }: HeroIntroProps) {
       '(prefers-reduced-motion: reduce)'
     ).matches;
 
-    const hasPlayed =
-      !PLAY_INTRO_EVERY_LOAD &&
-      Boolean(sessionStorage.getItem('glad-intro-played'));
+    const hasPlayed = !PLAY_INTRO_EVERY_LOAD && readIntroPlayed();
 
     // If reduced motion or already played, skip timeline, remove armed class, and leave scroll unlocked
     if (prefersReducedMotion || hasPlayed) {
@@ -54,17 +70,26 @@ export default function HeroIntro({ children }: HeroIntroProps) {
       if (headlineLines.length > 0) {
         gsap.set(headlineLines, { clearProps: 'opacity,transform' });
       }
+      const heroOrnaments = document.querySelectorAll(
+        '[data-intro="hero-ornament"]'
+      );
+      if (heroOrnaments.length > 0) {
+        gsap.set(heroOrnaments, { clearProps: 'opacity,transform' });
+      }
       return;
     }
 
     let tl: gsap.core.Timeline | null = null;
     let ctx: gsap.Context | null = null;
+    let isCancelled = false;
 
     const runIntro = async () => {
-      // 1. Wait for document.fonts.ready so General Sans font is loaded before animating wordmark width
-      if ('fonts' in document) {
+      // 1. Wait for document.fonts.ready (only yield if fonts are not already loaded)
+      if ('fonts' in document && document.fonts.status !== 'loaded') {
         await document.fonts.ready;
       }
+
+      if (isCancelled) return;
 
       // 2. Allow normal user scroll during intro (no scroll lock)
 
@@ -88,6 +113,9 @@ export default function HeroIntro({ children }: HeroIntroProps) {
           '[data-intro="headline-line"]'
         );
         const eyebrow = document.querySelector('[data-intro="eyebrow"]');
+        const heroOrnaments = document.querySelectorAll(
+          '[data-intro="hero-ornament"]'
+        );
 
         // Add will-change for the duration only (removed in onComplete)
         if (wordmark instanceof HTMLElement) {
@@ -148,6 +176,15 @@ export default function HeroIntro({ children }: HeroIntroProps) {
           opacity: 0,
         });
 
+        if (heroOrnaments.length > 0) {
+          gsap.set(heroOrnaments, {
+            opacity: 0,
+            y: -18,
+            scaleY: 0.72,
+            transformOrigin: 'top center',
+          });
+        }
+
         // Remove CSS armed class in the same frame GSAP timeline takes control
         document.documentElement.classList.remove('intro-armed');
 
@@ -176,9 +213,14 @@ export default function HeroIntro({ children }: HeroIntroProps) {
             if (headlineLines.length > 0) {
               gsap.set(headlineLines, { clearProps: 'opacity,transform' });
             }
+            if (heroOrnaments.length > 0) {
+              gsap.set(heroOrnaments, { clearProps: 'opacity,transform' });
+            }
 
             // Mark session as played
-            sessionStorage.setItem('glad-intro-played', 'true');
+            if (!PLAY_INTRO_EVERY_LOAD) {
+              markIntroPlayed();
+            }
 
             // Refresh ScrollTrigger calculations
             ScrollTrigger.refresh();
@@ -187,6 +229,11 @@ export default function HeroIntro({ children }: HeroIntroProps) {
             window.dispatchEvent(new CustomEvent('glad-intro-complete'));
           },
         });
+
+        // Mark played only once real playback has progressed past mount/StrictMode
+        if (!PLAY_INTRO_EVERY_LOAD) {
+          tl.call(() => markIntroPlayed(), undefined, 0.5);
+        }
 
         // 0.45s: Wordmark — drop smoothly from above into the temporary shifted-up position
         tl.to(
@@ -320,15 +367,36 @@ export default function HeroIntro({ children }: HeroIntroProps) {
             4.05
           );
         }
+
+        // 4.65s: Hero hanging ornaments — drop in from the header rail once Nav has appeared
+        if (heroOrnaments.length > 0) {
+          tl.to(
+            heroOrnaments,
+            {
+              y: 0,
+              scaleY: 1,
+              opacity: 1,
+              duration: 0.6,
+              stagger: 0.12,
+              ease: 'back.out(1.5)',
+              clearProps: 'opacity,transform',
+            },
+            4.65
+          );
+        }
       });
     };
 
     runIntro();
 
     return () => {
+      isCancelled = true;
       if (tl) tl.kill();
       if (ctx) ctx.revert();
       document.body.style.overflow = '';
+      if (!ctx) {
+        return;
+      }
       document.documentElement.classList.remove('intro-armed');
       const navEl = document.querySelector('[data-intro="nav"]');
       if (navEl) {
@@ -343,6 +411,12 @@ export default function HeroIntro({ children }: HeroIntroProps) {
       );
       if (headlineLines.length > 0) {
         gsap.set(headlineLines, { clearProps: 'opacity,transform' });
+      }
+      const heroOrnaments = document.querySelectorAll(
+        '[data-intro="hero-ornament"]'
+      );
+      if (heroOrnaments.length > 0) {
+        gsap.set(heroOrnaments, { clearProps: 'opacity,transform' });
       }
     };
   }, []);

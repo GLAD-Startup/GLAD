@@ -5,6 +5,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { ProjectItem } from '@/data/work';
 import SnowCap from '@/components/christmas/SnowCap';
+import { useFestive } from '@/lib/festive';
 
 interface WorkCardProps {
   project: ProjectItem;
@@ -12,11 +13,13 @@ interface WorkCardProps {
 }
 
 export default function WorkCard({ project, priority = false }: WorkCardProps) {
+  const isFestive = useFestive();
   return (
     <div className="w-full select-none">
       <Link
         href={`/work/${project.slug}`}
         data-cursor="view"
+        data-cursor-text={isFestive ? 'Unwrap' : undefined}
         className="group block w-full outline-none"
         aria-label={`${project.title} — ${project.category}`}
       >

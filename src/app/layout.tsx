@@ -127,7 +127,11 @@ export default function RootLayout({
                 try {
                   var isHome = window.location.pathname === '/';
                   var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-                  if (isHome && !reduced) {
+                  var hasPlayed = false;
+                  try {
+                    hasPlayed = Boolean(window.sessionStorage.getItem('glad-intro-played'));
+                  } catch(e) {}
+                  if (isHome && !reduced && !hasPlayed) {
                     document.documentElement.classList.add('intro-armed');
                   } else {
                     document.documentElement.classList.remove('intro-armed');

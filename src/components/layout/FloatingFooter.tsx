@@ -2,13 +2,16 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { Briefcase, LayoutGrid, Mail, Phone, ArrowUp } from 'lucide-react';
+import { Briefcase, LayoutGrid, Mail, Phone, ArrowUp, Snowflake } from 'lucide-react';
 import clsx from 'clsx';
 import { openCalModal } from '@/components/providers/CalProvider';
 import SnowCap from '@/components/christmas/SnowCap';
-import { HollySprig } from '@/components/christmas/ChristmasElements';
+import { calCtaLabels, siteConfig } from '@/data/site';
+import { useFestive, useSnowEnabled, setSnowEnabled } from '@/lib/festive';
 
 export default function FloatingFooter() {
+  const isFestive = useFestive();
+  const snowEnabled = useSnowEnabled();
   const [isVisible, setIsVisible] = useState(false);
   const lastScrollY = useRef(0);
 
@@ -103,21 +106,46 @@ export default function FloatingFooter() {
         aria-label="Floating Quick Navigation"
         data-snow-collect="fixed"
         className={clsx(
-          'relative pointer-events-auto flex items-center gap-1 sm:gap-1.5 p-1 sm:p-1.5 md:p-2 rounded-full',
+          'relative pointer-events-auto flex items-center gap-0.5 sm:gap-1.5 p-1 sm:p-1.5 md:p-2 rounded-full',
           'bg-[#FBFBF9]/92 backdrop-blur-xl',
           'border border-black/[0.08]',
           'shadow-[0_12px_36px_rgba(0,0,0,0.10),0_2px_6px_rgba(0,0,0,0.04)] select-none max-w-[calc(100vw-16px)]'
         )}
       >
         <SnowCap position="ledge" seed={2} className="left-[16px] right-[16px] -top-[10px] h-[16px]" />
-        <HollySprig className="hidden sm:block w-[22px] h-[16px] -ml-0.5 mr-0.5 shrink-0" />
+        {isFestive && (
+          <button
+            type="button"
+            onClick={() => setSnowEnabled(!snowEnabled)}
+            aria-pressed={snowEnabled}
+            aria-label={snowEnabled ? 'Snow on — turn snow off' : 'Snow off — turn snow on'}
+            data-cursor="pointer"
+            className={clsx(
+              'flex items-center gap-1 px-1.5 sm:px-2.5 py-1.5 rounded-full text-[11px] sm:text-[12px] font-medium border transition-all duration-200 cursor-pointer shrink-0',
+              snowEnabled
+                ? 'bg-fg/[0.06] border-fg/15 text-fg hover:bg-fg/[0.10]'
+                : 'bg-transparent border-black/[0.08] text-fg-muted hover:text-fg hover:bg-black/[0.04]'
+            )}
+          >
+            <Snowflake
+              className={clsx(
+                'w-3.5 h-3.5 shrink-0',
+                snowEnabled ? 'text-accent' : 'text-fg-dim'
+              )}
+              aria-hidden="true"
+            />
+            <span className="hidden sm:inline whitespace-nowrap">
+              {snowEnabled ? 'Snow on' : 'Snow off'}
+            </span>
+          </button>
+        )}
         {/* Services Link */}
         <Link
           href="/services"
           data-cursor="link"
-          className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-1.5 rounded-full text-[11.5px] sm:text-[13px] font-medium text-fg/80 hover:text-fg hover:bg-black/[0.04] transition-all duration-200 shrink-0"
+          className="flex items-center gap-1 sm:gap-1.5 px-1.5 sm:px-3.5 py-1.5 rounded-full text-[10.5px] sm:text-[13px] font-medium text-fg/80 hover:text-fg hover:bg-black/[0.04] transition-all duration-200 shrink-0"
         >
-          <Briefcase className="w-3.5 h-3.5 text-fg/70" />
+          <Briefcase className="hidden min-[420px]:block w-3.5 h-3.5 text-fg/70" />
           <span className="text-fg">Services</span>
         </Link>
 
@@ -125,9 +153,9 @@ export default function FloatingFooter() {
         <Link
           href="/work"
           data-cursor="link"
-          className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-1.5 rounded-full text-[11.5px] sm:text-[13px] font-medium text-fg/80 hover:text-fg hover:bg-black/[0.04] transition-all duration-200 shrink-0"
+          className="flex items-center gap-1 sm:gap-1.5 px-1.5 sm:px-3.5 py-1.5 rounded-full text-[10.5px] sm:text-[13px] font-medium text-fg/80 hover:text-fg hover:bg-black/[0.04] transition-all duration-200 shrink-0"
         >
-          <LayoutGrid className="w-3.5 h-3.5 text-fg/70" />
+          <LayoutGrid className="hidden min-[420px]:block w-3.5 h-3.5 text-fg/70" />
           <span className="text-fg">Work</span>
         </Link>
 
@@ -135,23 +163,25 @@ export default function FloatingFooter() {
         <Link
           href="/contact"
           data-cursor="link"
-          className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-1.5 rounded-full text-[11.5px] sm:text-[13px] font-medium text-fg/80 hover:text-fg hover:bg-black/[0.04] transition-all duration-200 shrink-0"
+          className="flex items-center gap-1 sm:gap-1.5 px-1.5 sm:px-3.5 py-1.5 rounded-full text-[10.5px] sm:text-[13px] font-medium text-fg/80 hover:text-fg hover:bg-black/[0.04] transition-all duration-200 shrink-0"
         >
-          <Mail className="w-3.5 h-3.5 text-fg/70" />
+          <Mail className="hidden min-[420px]:block w-3.5 h-3.5 text-fg/70" />
           <span className="text-fg">Contact</span>
         </Link>
 
         {/* Book a Call Action Pill */}
         <button
           type="button"
-          data-cal-link="arjun-rajput-2mdsis"
+          data-cal-link={siteConfig.contact.calLink}
           data-cal-config='{"layout":"month_view"}'
-          onClick={() => openCalModal('arjun-rajput-2mdsis')}
+          onClick={() => openCalModal(siteConfig.contact.calLink)}
           data-cursor="pointer"
-          className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-4 py-1.5 rounded-full bg-[#16A34A] hover:bg-[#15803D] text-white text-[11.5px] sm:text-[13px] font-medium shadow-[0_2px_10px_rgba(22,163,74,0.3)] transition-all duration-200 hover:scale-[1.03] active:scale-[0.98] cursor-pointer shrink-0"
+          className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-4 py-1.5 rounded-full bg-[#16A34A] hover:bg-[#15803D] text-white text-[10.5px] sm:text-[13px] font-medium shadow-[0_2px_10px_rgba(22,163,74,0.3)] transition-all duration-200 hover:scale-[1.03] active:scale-[0.98] cursor-pointer shrink-0"
         >
-          <Phone className="w-3.5 h-3.5 fill-current" />
-          <span className="whitespace-nowrap">Book a Call</span>
+          <Phone className="w-3 h-3 sm:w-3.5 sm:h-3.5 fill-current shrink-0" />
+          <span className="whitespace-nowrap">
+            {isFestive ? calCtaLabels.festive : calCtaLabels.floating}
+          </span>
         </button>
 
         {/* Scroll To Top Button */}

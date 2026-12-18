@@ -1,7 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import clsx from 'clsx';
+import { holidayHours } from '@/data/site';
+import { useFestive } from '@/lib/festive';
 
 const trustChips = [
   '30-minute discovery call',
@@ -18,6 +20,13 @@ const budgetOptions = [
 ];
 
 export default function ContactForm() {
+  const isFestive = useFestive();
+  const hasHolidayNote =
+    isFestive &&
+    holidayHours.closedDates.length > 0 &&
+    holidayHours.message.trim().length > 0;
+  const submitBtnRef = useRef<HTMLButtonElement>(null);
+
   const [formData, setFormData] = useState({
     name: '',
     email: '',
@@ -99,6 +108,18 @@ export default function ContactForm() {
 
       const data = await res.json();
       if (data && (data.success === true || data.success === 'true')) {
+        if (isFestive && submitBtnRef.current) {
+          const rect = submitBtnRef.current.getBoundingClientRect();
+          window.dispatchEvent(
+            new CustomEvent('glad-snow-spark-burst', {
+              detail: {
+                x: rect.left + rect.width / 2,
+                y: rect.top + rect.height / 2,
+                width: rect.width,
+              },
+            })
+          );
+        }
         setIsSuccess(true);
       } else {
         setServerError(
@@ -139,7 +160,25 @@ export default function ContactForm() {
             Enquiry Received
           </h3>
           <p className="t-body text-fg-muted mt-2.5 max-w-[480px] mx-auto leading-relaxed">
-            Thank you for reaching out, <span className="font-semibold text-fg">{formData.name}</span>. A senior partner will review your requirements and reply with feasibility &amp; timeline within 24 hours.
+            {isFestive ? (
+              <>
+                <span className="font-semibold text-fg">
+                  Your message is wrapped and on its way.
+                </span>{' '}
+                Thank you for reaching out,{' '}
+                <span className="font-semibold text-fg">{formData.name}</span>. A senior partner will review your requirements and reply with feasibility &amp; timeline within 24 hours.
+                {hasHolidayNote && (
+                  <span className="block mt-2 text-[13px] text-accent font-medium">
+                    {holidayHours.message}
+                  </span>
+                )}
+              </>
+            ) : (
+              <>
+                Thank you for reaching out,{' '}
+                <span className="font-semibold text-fg">{formData.name}</span>. A senior partner will review your requirements and reply with feasibility &amp; timeline within 24 hours.
+              </>
+            )}
           </p>
           <button
             type="button"
@@ -318,20 +357,28 @@ export default function ContactForm() {
           )}
 
           {/* Submit Action Row */}
-          <div className="pt-3 sm:pt-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4 border-t border-line">
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              data-cursor="pointer"
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-8 py-3.5 rounded-full bg-fg text-bg font-medium text-[14px] sm:text-[14.5px] hover:bg-accent hover:text-white transition-all duration-200 cursor-pointer disabled:opacity-50 shadow-md group active:scale-[0.99]"
-            >
-              <span>{isSubmitting ? 'Sending Proposal Request...' : 'Send Scoping Request'}</span>
-              <span className="transform transition-transform duration-200 group-hover:translate-x-1">→</span>
-            </button>
+          <div className="pt-3 sm:pt-4 flex flex-col gap-2.5 border-t border-line">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4">
+              <button
+                ref={submitBtnRef}
+                type="submit"
+                disabled={isSubmitting}
+                data-cursor="pointer"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-8 py-3.5 rounded-full bg-fg text-bg font-medium text-[14px] sm:text-[14.5px] hover:bg-accent hover:text-white transition-all duration-200 cursor-pointer disabled:opacity-50 shadow-md group active:scale-[0.99]"
+              >
+                <span>{isSubmitting ? 'Sending Proposal Request...' : 'Send Scoping Request'}</span>
+                <span className="transform transition-transform duration-200 group-hover:translate-x-1">→</span>
+              </button>
 
-            <span className="text-[12px] text-fg-muted text-center sm:text-right">
-              🔒 100% Confidential • NDA provided upon request
-            </span>
+              <span className="text-[12px] text-fg-muted text-center sm:text-right">
+                🔒 100% Confidential • NDA provided upon request
+              </span>
+            </div>
+            {hasHolidayNote && (
+              <p className="text-[12.5px] text-accent font-medium">
+                {holidayHours.message}
+              </p>
+            )}
           </div>
         </form>
       )}

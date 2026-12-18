@@ -56,7 +56,7 @@ export async function generateMetadata({
       url: `https://gladstudio.net/insights/${article.slug}`,
       type: 'article',
       publishedTime: isoDate,
-      authors: ['Somesh Rajput'],
+      authors: [article.author],
       images: [
         {
           url: fullImageUrl,
@@ -91,8 +91,8 @@ export default async function InsightsDetailPage({
     description: article.excerpt,
     author: {
       '@type': 'Person',
-      name: 'Somesh Rajput',
-      jobTitle: 'CTO & Head of Engineering',
+      name: article.author,
+      jobTitle: article.authorRole,
       url: 'https://gladstudio.net/about',
     },
     publisher: {

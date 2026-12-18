@@ -1,13 +1,16 @@
 'use client';
 
 import React from 'react';
-import Link from 'next/link';
 import PillButton from '@/components/ui/PillButton';
 import SectionEyebrow from '@/components/ui/SectionEyebrow';
 import Divider from '@/components/ui/Divider';
 import Footer from '@/components/layout/Footer';
+import SnowCap from '@/components/christmas/SnowCap';
+import { useFestive } from '@/lib/festive';
 
 export default function NotFoundClient() {
+  const isFestive = useFestive();
+
   return (
     <main className="min-h-screen bg-bg select-none pt-[84px] flex flex-col justify-between">
       <div>
@@ -25,73 +28,79 @@ export default function NotFoundClient() {
         />
 
         {/* Animated Face & Centered Content */}
-        <div className="px-[20px] md:px-[36px] xl:px-[50px] py-10 md:py-16 max-w-[800px] mx-auto w-full flex flex-col items-center text-center">
-          
-          {/* Animated Face Illustration */}
-          <div className="my-custom-face-container my-4">
-            <svg className="face" viewBox="0 0 320 380">
-              <g
-                fill="none"
-                stroke="currentColor"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={25}
-              >
-                <g className="face__eyes" transform="translate(0,112.5)">
-                  <g transform="translate(15,0)">
-                    <polyline className="face__eye-lid" points="37,0 0,120 75,120" />
-                    <polyline
-                      className="face__pupil"
-                      points="55,120 55,155"
-                      strokeDasharray="35 35"
-                    />
+        <div className="px-[20px] md:px-[36px] xl:px-[50px] py-12 md:py-16 max-w-[780px] mx-auto w-full">
+          <div
+            data-snow-collect
+            className="relative w-full bg-surface border border-line-solid rounded-[14px] px-6 sm:px-10 py-10 md:py-14 flex flex-col items-center text-center"
+          >
+            <SnowCap position="ledge" seed={1} />
+            {/* Animated Face Illustration */}
+            <div className="my-custom-face-container my-2">
+              <svg className="face" viewBox="0 0 320 380">
+                <g
+                  fill="none"
+                  stroke="currentColor"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={25}
+                >
+                  <g className="face__eyes" transform="translate(0,112.5)">
+                    <g transform="translate(15,0)">
+                      <polyline className="face__eye-lid" points="37,0 0,120 75,120" />
+                      <polyline
+                        className="face__pupil"
+                        points="55,120 55,155"
+                        strokeDasharray="35 35"
+                      />
+                    </g>
+                    <g transform="translate(230,0)">
+                      <polyline className="face__eye-lid" points="37,0 0,120 75,120" />
+                      <polyline
+                        className="face__pupil"
+                        points="55,120 55,155"
+                        strokeDasharray="35 35"
+                      />
+                    </g>
                   </g>
-                  <g transform="translate(230,0)">
-                    <polyline className="face__eye-lid" points="37,0 0,120 75,120" />
-                    <polyline
-                      className="face__pupil"
-                      points="55,120 55,155"
-                      strokeDasharray="35 35"
-                    />
-                  </g>
-                </g>
-                <rect
-                  className="face__nose"
-                  x="132.5"
-                  y="112.5"
-                  width={55}
-                  height={155}
-                  rx={4}
-                  ry={4}
-                />
-                <g transform="translate(65,334)" strokeDasharray="102 102">
-                  <path className="face__mouth-left" d="M 0 30 C 0 30 40 0 95 0" />
-                  <path
-                    className="face__mouth-right"
-                    d="M 95 0 C 150 0 190 30 190 30"
+                  <rect
+                    className="face__nose"
+                    x="132.5"
+                    y="112.5"
+                    width={55}
+                    height={155}
+                    rx={4}
+                    ry={4}
                   />
+                  <g transform="translate(65,334)" strokeDasharray="102 102">
+                    <path className="face__mouth-left" d="M 0 30 C 0 30 40 0 95 0" />
+                    <path
+                      className="face__mouth-right"
+                      d="M 95 0 C 150 0 190 30 190 30"
+                    />
+                  </g>
                 </g>
-              </g>
-            </svg>
-          </div>
+              </svg>
+            </div>
 
-          {/* Minimal Editorial Message & Action Buttons */}
-          <div className="mt-4 md:mt-6 flex flex-col items-center gap-4">
-            <h1 className="text-[26px] sm:text-[32px] md:text-[38px] font-normal text-fg tracking-[-0.025em] leading-tight">
-              Looks like you found a dead end.
-            </h1>
-            <p className="t-body text-fg-muted max-w-[500px] leading-relaxed">
-              The page you are looking for has been moved, removed, or never existed in the GLAD Studio directory.
-            </p>
+            {/* Minimal Editorial Message & Action Buttons */}
+            <div className="mt-4 md:mt-6 flex flex-col items-center gap-4">
+              <h1 className="text-[26px] sm:text-[32px] md:text-[38px] font-normal text-fg tracking-[-0.025em] leading-tight">
+                {isFestive
+                  ? 'This page got lost in the snow.'
+                  : 'Looks like you found a dead end.'}
+              </h1>
+              <p className="t-body text-fg-muted max-w-[500px] leading-relaxed">
+                The page you are looking for has been moved, removed, or never existed in the GLAD Studio directory.
+              </p>
 
-            <div className="flex flex-wrap items-center justify-center gap-3 pt-3">
-              <PillButton href="/">Return Home</PillButton>
-              <PillButton href="/work" className="border-line-solid">
-                Explore Work
-              </PillButton>
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-3">
+                <PillButton href="/">Return Home</PillButton>
+                <PillButton href="/work" className="border-line-solid">
+                  Explore Work
+                </PillButton>
+              </div>
             </div>
           </div>
-
         </div>
       </div>
 

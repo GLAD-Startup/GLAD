@@ -1187,6 +1187,249 @@ export const articlesData: ArticleItem[] = [
       },
     ],
   },
+
+  // 6. Planning an AI or software build for 2027: a founder's checklist
+  {
+    id: '06',
+    order: 6,
+    slug: 'planning-software-build-2027',
+    title: "Planning an AI or software build for 2027: a founder's checklist",
+    author: 'Arjun Singh Rajput',
+    authorRole: 'CEO & Head of Strategy',
+    category: 'Product Strategy',
+    date: 'Saturday, December 19, 2026',
+    readTime: '10 min read',
+    excerpt:
+      'A practical pre-build checklist for founders scoping a custom web platform, SaaS MVP, or AI system for 2027 — covering scope validation, architecture, budget framing, delivery milestones, and IP ownership.',
+    quote:
+      'Most 2027 software budgets fail in week one not from bad code, but from unvalidated scope, hidden data work, and slow feedback loops.',
+    coverSrc: '/articles/ai-agent-2.jpg',
+    portraitSrc: '/team/arjun.jpg',
+    relatedServiceSlugs: ['mvp-development'],
+    relatedWorkSlugs: ['settledesk', 'glad-hms'],
+    paragraphs: [
+      'Before writing a single line of code for a 2027 software or AI build, founders need a written checklist that pressure-tests problem demand, operational workflow fit, data readiness, and non-negotiable engineering boundaries.',
+      'Across early-stage MVPs and internal AI rollouts, projects stall when teams skip clickable validation or treat inference prompts as the entire product. Industry analyses commonly find that software projects go over budget or behind schedule when requirements are left ambiguous before sprint kickoff [VERIFY].',
+      'At GLAD Studio, we structure new engagements around concrete engineering checkpoints: a scoped technical blueprint in Week 1, an interactive clickable prototype by Week 2, a live working staging environment by Week 3, full 100% IP and repository ownership, and a 30-day post-launch warranty against SOW deviations.',
+    ],
+    sections: [
+      {
+        type: 'blockquote',
+        text: 'Do not commit six months of runway to unvalidated assumptions. Lock a narrow first milestone, see an interactive prototype by Week 2, test live staging software by Week 3, and expand scope only after real users interact with it.',
+      },
+      {
+        type: 'heading',
+        text: 'Checklist Overview: What to Lock Before Kickoff',
+      },
+      {
+        type: 'paragraph',
+        text: 'Use this six-part checklist with your co-founders or engineering lead before signing a build contract. Every stage ties product intent directly to architecture, realistic budget bands, and verifiable delivery gates — explore how our [MVP Development practice](/services/mvp-development) and [end-to-end engineering process](/process) structure these gates.',
+      },
+      {
+        type: 'heading',
+        text: '1. Problem, User & Scope Definition (Week 0)',
+      },
+      {
+        type: 'list',
+        items: [
+          'Single Primary Workflow: Name the exact daily task the v1 release replaces or speeds up — defer secondary dashboards and admin wishlists to Phase 2.',
+          'Build-vs-Buy Audit: Confirm custom engineering is warranted over off-the-shelf SaaS + webhooks; custom software delivers durable margin when workflows, permissions, or unit economics are proprietary [VERIFY].',
+          'Success Metric in Writing: Define 1–2 measurable launch targets (e.g., onboarding time cut by 40% [VERIFY], manual data entry eliminated, or first 10 paying accounts [VERIFY]) before sprint 1 starts.',
+          'Fixed-Scope Boundary: Separate "Must Ship in v1" from "Nice to Have" inside a signed written brief during Week 1.',
+        ],
+      },
+      {
+        type: 'heading',
+        text: '2. Data Readiness & AI Architecture Reality Check',
+      },
+      {
+        type: 'paragraph',
+        text: 'If your 2027 roadmap includes RAG search, document extraction, or tool-calling agents, budget time for data hygiene first. Model API tokens typically make up less than 5% of total AI engineering effort, while data parsing, schema validation, and evaluation harnesses drive the bulk of cost [VERIFY]. See our full cost breakdown in [AI Development Cost in India](/insights/ai-development-cost-india).',
+      },
+      {
+        type: 'list',
+        items: [
+          'Source-of-Truth Inventory: Document where records live today (PDFs, WhatsApp threads, spreadsheets, legacy SQL) and who owns cleanup.',
+          'Deterministic vs. Probabilistic Split: Keep billing, auth, inventory locks, and tax math in strict deterministic SQL/code — never delegate financial state mutations to raw LLM text.',
+          'Evaluation Set Ready: Collect 25–50 real historical examples [VERIFY] with expected outputs before choosing prompts or models so accuracy can be measured automatically.',
+          'Latency & Guardrail Ceiling: Agree upfront on maximum acceptable response times and human-in-the-loop approval steps for write actions.',
+        ],
+      },
+      {
+        type: 'heading',
+        text: '3. Budget Framing, Quotes & Cost Drivers',
+      },
+      {
+        type: 'paragraph',
+        text: 'When comparing studio or agency proposals for 2027, normalize bids around fixed milestone deliverables rather than opaque blended hourly estimates [VERIFY]. A focused software or AI MVP sprint typically spans 4 to 8 weeks [VERIFY], while multi-tenant platforms and deep third-party integrations run 6 to 16 weeks [VERIFY].',
+      },
+      {
+        type: 'table',
+        tableData: {
+          col1Header: 'Checklist Gate',
+          col2Header: 'Target Timing',
+          col3Header: 'What Founders Should Verify',
+          rows: [
+            {
+              col1: 'Blueprint & Scope Sign-Off',
+              col2: 'Week 01',
+              col3: 'Written brief, ERD schema, API boundaries, and fixed-scope milestone quote',
+            },
+            {
+              col1: 'Interactive Prototype Review',
+              col2: 'Week 02',
+              col3: 'Clickable UI flows covering primary user states before heavy backend spend',
+            },
+            {
+              col1: 'Live Working Staging URL',
+              col2: 'Week 03',
+              col3: 'Deployed staging software you can click and test directly alongside the team',
+            },
+            {
+              col1: 'Hardening & Launch Warranty',
+              col2: 'Launch + 30 Days',
+              col3: 'Automated test suite, full GitHub/cloud credential transfer, and 30-day warranty on SOW bugs',
+            },
+          ],
+        },
+      },
+      {
+        type: 'heading',
+        text: '4. Delivery Cadence & Studio Guarantees to Demand',
+      },
+      {
+        type: 'paragraph',
+        text: 'Eight-week slide decks and silent development cycles kill startup momentum. On any [MVP Development](/services/mvp-development) or custom software engagement, verify that your engineering partner commits in writing to visible weekly proof inside a structured [delivery process](/process):',
+      },
+      {
+        type: 'orderedList',
+        items: [
+          'Technical Blueprint in Week 1: Complete database schemas, API contracts, and scope boundaries finalized before full-sprint billing starts.',
+          'Clickable UI Prototype by Week 2: Interactive screen flows you can walk through and approve before code locks in wrong assumptions.',
+          'Live Working Staging by Week 3: Deployed staging builds updated in weekly sprints with direct access to the senior engineers writing your code — zero account-manager telephone games.',
+          'Automated Verification & Evals: Regression tests for core business logic and benchmark checks for any LLM/RAG endpoints prior to production cutover.',
+          '30-Day Post-Launch Warranty: Contracted post-launch guarantee resolving bugs and statement-of-work deviations at zero added fee.',
+        ],
+      },
+      {
+        type: 'heading',
+        text: '5. Ownership, Security & Post-Launch Handover',
+      },
+      {
+        type: 'list',
+        items: [
+          '100% IP & Source Transfer: Ensure contracts explicitly transfer full copyright, GitHub repository ownership, and environment documentation on day one.',
+          'Your Own Cloud & Model Accounts: Provision Supabase, Vercel, AWS, OpenAI, or Anthropic billing directly under your company accounts rather than an agency sub-account.',
+          'Zero Proprietary Lock-In: Build on standard, documented stacks (Next.js, TypeScript, PostgreSQL, Python/FastAPI) any future in-house hire can maintain.',
+          'Budget Reality Check Before Scaling: Revisit ongoing inference, hosting, and monitoring assumptions in [AI Development Cost in India](/insights/ai-development-cost-india) prior to opening access to external users.',
+        ],
+      },
+      {
+        type: 'heading',
+        text: '2027 Pre-Build Execution Pipeline',
+      },
+      {
+        type: 'pipeline',
+        pipelineData: {
+          title: 'Pre-Build to Week-3 Staging Trace',
+          badge: 'DELIVERY GATE',
+          steps: [
+            {
+              step: '01',
+              title: 'Discovery & Fixed-Scope Blueprint',
+              description:
+                'Problem validation, non-essential feature cuts, ERD schema lock, and written milestone plan.',
+              tag: 'WEEK 01',
+              output: {
+                status: 'SCOPE_LOCKED',
+                latency: 'Day 5',
+                data: {
+                  deliverable: 'Written technical brief + fixed-scope milestones',
+                  routes_defined: 'Core v1 workflows + auth boundaries',
+                  handoff: 'GitHub repo & staging project initialized',
+                },
+              },
+            },
+            {
+              step: '02',
+              title: 'Clickable UI Prototype Sign-Off',
+              description:
+                'Interactive flows covering primary happy paths and error states approved prior to heavy code.',
+              tag: 'WEEK 02',
+              output: {
+                status: 'PROTOTYPE_APPROVED',
+                latency: 'Day 12',
+                data: {
+                  deliverable: 'Interactive clickable UI prototype',
+                  revisions_resolved: 'Navigation, role views & form schemas',
+                },
+              },
+            },
+            {
+              step: '03',
+              title: 'Live Working Staging Deployment',
+              description:
+                'Production-grade TypeScript/Python deployed to a live staging URL with real database writes.',
+              tag: 'WEEK 03',
+              output: {
+                status: 'STAGING_LIVE',
+                latency: 'Day 21',
+                data: {
+                  environment: 'https://staging.client-app.internal',
+                  access: 'Direct Slack + weekly sprint demo with senior engineers',
+                },
+              },
+            },
+            {
+              step: '04',
+              title: '100% IP Transfer & 30-Day Warranty',
+              description:
+                'Security checks, automated QA, complete code/credential handover, and 30-day SOW bug warranty.',
+              tag: 'LAUNCH',
+              output: {
+                status: 'HANDOVER_COMPLETE',
+                latency: 'Launch + 30d',
+                data: {
+                  ip_ownership: '100% client-owned repo & cloud accounts',
+                  warranty_window: '30 days bug & SOW deviation coverage',
+                },
+              },
+            },
+          ],
+        },
+      },
+      {
+        type: 'heading',
+        text: '6. Final Pre-Kickoff Sign-Off Questions',
+      },
+      {
+        type: 'paragraph',
+        text: 'Before paying a deposit or locking Q1 engineering capacity for 2027, ask four direct questions: Can our team test a clickable prototype by Week 2? Will we see working software on a live staging URL by Week 3? Are all cloud accounts and source repositories under our own organization from day one? And what post-launch warranty covers bugs or SOW gaps? Reviewing both our [MVP Development service](/services/mvp-development) and [studio process](/process) alongside [AI Development Cost in India](/insights/ai-development-cost-india) gives you a concrete baseline for every answer.',
+      },
+    ],
+    faqs: [
+      {
+        question: 'How early should founders start planning a Q1 2027 software or AI build?',
+        answer:
+          'Starting discovery and technical scoping 2 to 3 weeks [VERIFY] before your target sprint kickoff gives enough time to clean sample datasets, lock the v1 workflow, and align on a fixed-scope milestone plan.',
+      },
+      {
+        question: 'What is the fastest way to de-risk a custom MVP budget in 2027?',
+        answer:
+          'Require a clickable prototype by Week 2 and a live working staging environment by Week 3, backed by fixed milestone deliverables rather than open-ended hourly retainers. You can review our full milestone structure on the [process page](/process) and [MVP Development page](/services/mvp-development).',
+      },
+      {
+        question: 'Do we keep full IP and cloud ownership when building with GLAD Studio?',
+        answer:
+          'Yes. Every engagement includes 100% intellectual property transfer — source repositories, database schemas, and cloud credentials are provisioned cleanly for your organization — plus a 30-day post-launch warranty covering bugs and SOW deviations at no added cost.',
+      },
+      {
+        question: 'How should we estimate ongoing AI API vs. engineering costs for 2027?',
+        answer:
+          'Separate one-time engineering of data pipelines, deterministic guardrails, and evaluation suites from recurring inference token fees. For typical early-stage builds, token fees remain a small fraction of engineering cost [VERIFY] — see our breakdown in [AI Development Cost in India](/insights/ai-development-cost-india).',
+      },
+    ],
+  },
 ];
 
 export function getArticleBySlug(slug: string): ArticleItem | undefined {

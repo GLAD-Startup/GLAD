@@ -7,6 +7,8 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import WordRail from '@/components/ui/WordRail';
 import SectionEyebrow from '@/components/ui/SectionEyebrow';
 import SnowCap from '@/components/christmas/SnowCap';
+import { holidayHours } from '@/data/site';
+import { useFestive } from '@/lib/festive';
 
 
 const whyUsRows = [
@@ -41,6 +43,11 @@ const whyUsRows = [
 ];
 
 export default function Awards() {
+  const isFestive = useFestive();
+  const showHolidayNote =
+    isFestive &&
+    holidayHours.closedDates.length > 0 &&
+    holidayHours.message.trim().length > 0;
   const sectionRef = useRef<HTMLElement>(null);
   const headlineRef = useRef<HTMLHeadingElement>(null);
 
@@ -187,6 +194,11 @@ export default function Awards() {
                     />
                   </div>
                 </div>
+                {showHolidayNote && row.metric === '< 24h' && (
+                  <p className="mt-2.5 text-[12.5px] text-accent font-medium">
+                    {holidayHours.message}
+                  </p>
+                )}
               </div>
             ))}
           </div>

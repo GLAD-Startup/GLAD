@@ -7,8 +7,12 @@ import PillButton from '@/components/ui/PillButton';
 import WordRail from '@/components/ui/WordRail';
 import SectionEyebrow from '@/components/ui/SectionEyebrow';
 import SnowCap from '@/components/christmas/SnowCap';
+import { calCtaLabels, siteConfig } from '@/data/site';
+import { useFestive } from '@/lib/festive';
 
 export default function Intro() {
+  const isFestive = useFestive();
+  const calCtaLabel = isFestive ? calCtaLabels.festive : calCtaLabels.intro;
   const videoWrapperRef = useRef<HTMLDivElement>(null);
   const videoInnerRef = useRef<HTMLDivElement>(null);
 
@@ -84,7 +88,7 @@ export default function Intro() {
 
         {/* Contact PillButton */}
         <div className="xl:absolute xl:left-[calc(40px+min(440px,28vw)+48px)] xl:top-[250px] z-10">
-          <PillButton calLink="arjun-rajput-2mdsis">Book a Call</PillButton>
+          <PillButton calLink={siteConfig.contact.calLink}>{calCtaLabel}</PillButton>
         </div>
 
         {/* Word Rail positioned at top: 390px on desktop, or normal flow in mobile/tablet */}

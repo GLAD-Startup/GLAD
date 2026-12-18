@@ -4,10 +4,70 @@ import React, { useRef, useEffect } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { SantaHat, SnowflakeMark } from '@/components/christmas/ChristmasElements';
+import { useFestive, useSnowEnabled } from '@/lib/festive';
+
+const BLIZZARD_COOLDOWN_MS = 20_000;
 
 export default function Wordmark() {
+  const isFestive = useFestive();
+  const snowEnabled = useSnowEnabled();
   const containerRef = useRef<HTMLElement>(null);
   const wordmarkRef = useRef<HTMLDivElement>(null);
+  const hatWobbleRef = useRef<HTMLSpanElement>(null);
+  const wobbleTlRef = useRef<gsap.core.Timeline | null>(null);
+  const lastBlizzardRef = useRef<number>(-BLIZZARD_COOLDOWN_MS);
+
+  const handleHatClick = () => {
+    if (!isFestive || !snowEnabled) return;
+    if (
+      typeof window === 'undefined' ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
+    }
+
+    const now = performance.now();
+    if (now - lastBlizzardRef.current < BLIZZARD_COOLDOWN_MS) return;
+    lastBlizzardRef.current = now;
+
+    if (hatWobbleRef.current) {
+      wobbleTlRef.current?.kill();
+      wobbleTlRef.current = gsap
+        .timeline()
+        .to(hatWobbleRef.current, {
+          rotation: -14,
+          scaleY: 1.08,
+          duration: 0.1,
+          ease: 'power2.out',
+        })
+        .to(hatWobbleRef.current, {
+          rotation: 11,
+          scaleY: 0.96,
+          duration: 0.13,
+          ease: 'sine.inOut',
+        })
+        .to(hatWobbleRef.current, {
+          rotation: -7,
+          scaleY: 1.03,
+          duration: 0.12,
+          ease: 'sine.inOut',
+        })
+        .to(hatWobbleRef.current, {
+          rotation: 4,
+          scaleY: 0.99,
+          duration: 0.11,
+          ease: 'sine.inOut',
+        })
+        .to(hatWobbleRef.current, {
+          rotation: 0,
+          scaleY: 1,
+          duration: 0.14,
+          ease: 'power2.out',
+        });
+    }
+
+    window.dispatchEvent(new CustomEvent('glad-snow-blizzard'));
+  };
 
   useEffect(() => {
     gsap.registerPlugin(ScrollTrigger);
@@ -31,7 +91,10 @@ export default function Wordmark() {
       );
     });
 
-    return () => ctx.revert();
+    return () => {
+      ctx.revert();
+      wobbleTlRef.current?.kill();
+    };
   }, []);
 
   return (
@@ -51,17 +114,30 @@ export default function Wordmark() {
         }}
       >
         <span className="relative inline-block">
-          <SantaHat
-            className="absolute z-30"
-            style={{
-              top: '-0.095em',
-              left: '-0.02em',
-              width: '0.32em',
-              height: '0.26em',
-              transform: 'rotate(-20deg)',
-              transformOrigin: '50% 80%',
-            }}
-          />
+          {isFestive && (
+            <button
+              type="button"
+              onClick={handleHatClick}
+              aria-label="Let it snow"
+              className="absolute z-30 appearance-none bg-transparent border-0 p-0 m-0 cursor-pointer"
+              style={{
+                top: '-0.095em',
+                left: '-0.02em',
+                width: '0.32em',
+                height: '0.26em',
+                transform: 'rotate(-20deg)',
+                transformOrigin: '50% 80%',
+              }}
+            >
+              <span
+                ref={hatWobbleRef}
+                className="block w-full h-full pointer-events-none"
+                style={{ transformOrigin: '50% 80%' }}
+              >
+                <SantaHat className="w-full h-full block" />
+              </span>
+            </button>
+          )}
           <span>GLAD</span>
         </span>{' '}
         <span className="relative inline-block">

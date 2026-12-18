@@ -9,6 +9,7 @@ import PillButton from '@/components/ui/PillButton';
 import { engagementTiers } from '@/data/engagement';
 import SnowCap from '@/components/christmas/SnowCap';
 import { HollySprig } from '@/components/christmas/ChristmasElements';
+import { useFestive } from '@/lib/festive';
 
 const ENGAGEMENT_SYNONYMS = [
   'Tailored Scope.',
@@ -20,6 +21,9 @@ const ENGAGEMENT_SYNONYMS = [
 ];
 
 export default function Pricing() {
+  const isFestive = useFestive();
+  const hasAnySeasonalNote =
+    isFestive && engagementTiers.some((tier) => Boolean(tier.seasonalNote?.trim()));
   const containerRef = useRef<HTMLElement>(null);
   const headlineRef = useRef<HTMLHeadingElement>(null);
   const [wordIdx, setWordIdx] = useState(0);
@@ -164,13 +168,16 @@ export default function Pricing() {
         <div className="px-[20px] md:px-[28px] xl:px-[40px] mt-[36px] xl:mt-[60px] grid grid-cols-1 xl:grid-cols-3 gap-[24px] xl:gap-[28px] max-w-[500px] xl:max-w-none mx-auto">
           {engagementTiers.map((plan) => {
             const isFeatured = plan.id === '02';
+            const seasonalNote = isFestive ? plan.seasonalNote?.trim() : undefined;
 
             return (
               <div
                 key={plan.id}
                 data-snow-collect
                 data-cursor="link"
-                className={`border rounded-[14px] pt-[28px] px-[20px] sm:px-[24px] pb-[30px] flex flex-col justify-between transition-colors duration-200 relative ${
+                className={`border rounded-[14px] ${
+                  hasAnySeasonalNote ? 'pt-[54px]' : 'pt-[28px]'
+                } px-[20px] sm:px-[24px] pb-[30px] flex flex-col justify-between transition-colors duration-200 relative ${
                   isFeatured
                     ? 'bg-surface-2 border-line-solid shadow-md'
                     : 'bg-surface border-line-solid hover:bg-surface-2'
@@ -178,9 +185,33 @@ export default function Pricing() {
               >
                 <SnowCap position="ledge" seed={(Number(plan.id) % 3) as 0 | 1 | 2} />
                 {plan.badge && (
-                  <div className="absolute -top-3 right-6 bg-accent text-white text-[10.5px] font-semibold uppercase tracking-wider px-3 py-0.5 rounded-full shadow-sm z-40 inline-flex items-center gap-1.5">
-                    <HollySprig className="w-[18px] h-[13px] -ml-1" />
-                    <span>{plan.badge}</span>
+                  <div className="absolute -top-3 right-4 sm:right-6 z-40 flex flex-col items-end max-w-[calc(100%-32px)]">
+                    <div className="bg-accent text-white text-[10.5px] font-semibold uppercase tracking-wider px-3 py-0.5 rounded-full shadow-sm inline-flex items-center gap-1.5">
+                      <HollySprig className="w-[18px] h-[13px] -ml-1 shrink-0" />
+                      <span>{plan.badge}</span>
+                    </div>
+                    {seasonalNote && (
+                      <div
+                        data-seasonal-gift-tag
+                        className="flex flex-col items-end -mt-[1px] max-w-full"
+                      >
+                        <div className="pr-[92px] sm:pr-[96px] flex flex-col items-center">
+                          <span
+                            aria-hidden="true"
+                            className="w-[1.5px] h-[7px] bg-[var(--festive-lamp)]"
+                          />
+                          <span
+                            aria-hidden="true"
+                            className="w-[5px] h-[5px] -mt-[1px] rounded-full border border-[var(--festive-lamp)] bg-bg z-10"
+                          />
+                        </div>
+                        <div className="-mt-[2px] inline-flex items-center px-2.5 py-[4px] rounded-[6px] bg-bg border border-[var(--festive-pine)]/30 shadow-xs text-[11px] font-medium leading-[1.2] text-fg sm:-rotate-[1deg] origin-top max-w-full">
+                          <span className="whitespace-normal break-words">
+                            {seasonalNote}
+                          </span>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
                 <div>

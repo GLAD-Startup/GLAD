@@ -8,9 +8,16 @@ import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import WordRail from '@/components/ui/WordRail';
 import PillButton from '@/components/ui/PillButton';
-import { siteConfig } from '@/data/site';
+import { calCtaLabels, siteConfig } from '@/data/site';
 import SnowCap from '@/components/christmas/SnowCap';
 import { MinimalChristmasTree, SnowflakeMark } from '@/components/christmas/ChristmasElements';
+import TwelveDaysStrip from '@/components/christmas/TwelveDaysStrip';
+import {
+  useFestive,
+  useVisitorYear,
+  useNewYear2027RollPending,
+  markNewYear2027RollPlayed,
+} from '@/lib/festive';
 
 export interface FooterProps {
   variant?: 'default' | 'work-detail';
@@ -118,6 +125,10 @@ export default function Footer({
   isWorkDetail = false,
 }: FooterProps) {
   const isDetail = isWorkDetail || variant === 'work-detail';
+  const isFestive = useFestive();
+  const visitorYear = useVisitorYear();
+  const shouldRollTo2027 = useNewYear2027RollPending();
+  const hasTriggeredRollRef = useRef(false);
   const footerRef = useRef<HTMLElement>(null);
   const filmstripRef = useRef<HTMLDivElement>(null);
   const watermarkRef = useRef<HTMLDivElement>(null);
@@ -173,6 +184,49 @@ export default function Footer({
     return () => ctx.revert();
   }, []);
 
+  useEffect(() => {
+    if (!shouldRollTo2027) return;
+    gsap.registerPlugin(ScrollTrigger);
+
+    const prefersReducedMotion = window.matchMedia(
+      '(prefers-reduced-motion: reduce)'
+    ).matches;
+    if (prefersReducedMotion) return;
+
+    const ctx = gsap.context(() => {
+      if (watermarkContainerRef.current && watermarkRef.current) {
+        const tracks = watermarkRef.current.querySelectorAll<HTMLElement>(
+          '[data-ny-digit-track]'
+        );
+        if (tracks.length > 0) {
+          ScrollTrigger.create({
+            trigger: watermarkContainerRef.current,
+            start: 'top 92%',
+            once: true,
+            onEnter: () => {
+              if (hasTriggeredRollRef.current) return;
+              hasTriggeredRollRef.current = true;
+              markNewYear2027RollPlayed();
+              window.dispatchEvent(new CustomEvent('glad-footer-snow-fill'));
+
+              tracks.forEach((track, idx) => {
+                const isLastDigit = idx === tracks.length - 1;
+                gsap.to(track, {
+                  yPercent: -50,
+                  duration: isLastDigit ? 1.05 : 0.72,
+                  delay: isLastDigit ? 0.34 : idx * 0.08,
+                  ease: 'power3.inOut',
+                });
+              });
+            },
+          });
+        }
+      }
+    });
+
+    return () => ctx.revert();
+  }, [shouldRollTo2027]);
+
   const handleBackToTop = (e: React.MouseEvent) => {
     e.preventDefault();
     const lenis = (
@@ -226,6 +280,8 @@ export default function Footer({
       id="footer"
       className="relative w-full bg-bg select-none pt-8 xl:pt-12 overflow-hidden"
     >
+      <TwelveDaysStrip placement="footer" />
+
       {/* 1. Full-Bleed Ragged Filmstrip with Automatic Continuous Flow */}
       <div className="w-full overflow-hidden mb-[48px] xl:mb-[70px] select-none pointer-events-none">
         <div
@@ -267,15 +323,26 @@ export default function Footer({
 
       {/* 4. CTA Line & Book a Discovery Call Button */}
       <div className="mt-[48px] xl:mt-[64px] px-[20px] text-center flex flex-col items-center gap-5">
-        <div className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-surface border border-line-solid text-[12px] font-medium text-fg-muted">
-          <MinimalChristmasTree className="w-[20px] h-[24px] shrink-0" />
-          <span>Merry Christmas from Vrindavan — Wishing you a joyful holiday season</span>
-          <SnowflakeMark className="w-3.5 h-3.5 text-accent shrink-0" />
-        </div>
+        {isFestive && (
+          <div className="inline-flex items-center gap-2.5 px-3.5 py-2 sm:py-1.5 rounded-[18px] sm:rounded-full bg-surface border border-line-solid text-[12px] font-medium text-fg-muted max-w-full">
+            <MinimalChristmasTree className="w-[20px] h-[24px] shrink-0" />
+            <span className="flex flex-col sm:inline text-center leading-snug">
+              <span lang="hi">बड़े दिन की शुभकामनाएँ</span>
+              <span className="hidden sm:inline" aria-hidden="true">
+                {' '}
+                ·{' '}
+              </span>
+              <span>Merry Christmas from Vrindavan — Wishing you a joyful holiday season</span>
+            </span>
+            <SnowflakeMark className="w-3.5 h-3.5 text-accent shrink-0" />
+          </div>
+        )}
         <h3 className="t-heading-sm text-fg leading-tight">
           Let&apos;s build something great together.
         </h3>
-        <PillButton calLink="arjun-rajput-2mdsis">Book a Discovery Call</PillButton>
+        <PillButton calLink={siteConfig.contact.calLink}>
+          {isFestive ? calCtaLabels.festive : calCtaLabels.footer}
+        </PillButton>
       </div>
 
       {/* 5. Link Bar with 5 Groups */}
@@ -358,7 +425,7 @@ export default function Footer({
         {/* Group 5: Legal & Copyright */}
         <div className="flex flex-col col-span-2 sm:col-span-1">
           <span className="font-semibold text-fg uppercase tracking-wider">
-            {siteConfig.footer.copyright}
+            © {visitorYear} {siteConfig.legalName}
           </span>
           <div className="mt-2.5 flex flex-col gap-1 text-fg-muted link-column-group">
             <RollingFooterLink
@@ -375,6 +442,7 @@ export default function Footer({
 
       {/* 6. Giant Faded Year Display Watermark (Centered with Increased Visibility & Smooth Scroll Slide-Up) */}
       <div
+        id="footer-watermark-collector"
         ref={watermarkContainerRef}
         data-snow-collect
         className="relative w-full border-t border-line overflow-hidden select-none px-[20px] md:px-[28px] xl:px-[40px] pt-6 sm:pt-10 md:pt-14 xl:pt-16 pb-0 flex justify-center text-center"
@@ -389,7 +457,38 @@ export default function Footer({
           }}
           aria-hidden="true"
         >
-          ©2026.
+          {shouldRollTo2027 ? (
+            <span className="inline-flex items-baseline">
+              <span>©</span>
+              {[
+                ['2', '2'],
+                ['0', '0'],
+                ['2', '2'],
+                ['6', '7'],
+              ].map(([fromDigit, toDigit], idx) => (
+                <span
+                  key={idx}
+                  className="inline-block overflow-hidden align-baseline"
+                  style={{ height: '0.84em', lineHeight: '0.84em' }}
+                >
+                  <span
+                    data-ny-digit-track
+                    className="inline-flex flex-col will-change-transform"
+                  >
+                    <span className="inline-flex items-center justify-center" style={{ height: '0.84em', lineHeight: '0.84em' }}>
+                      {fromDigit}
+                    </span>
+                    <span className="inline-flex items-center justify-center" style={{ height: '0.84em', lineHeight: '0.84em' }}>
+                      {toDigit}
+                    </span>
+                  </span>
+                </span>
+              ))}
+              <span>.</span>
+            </span>
+          ) : (
+            `©${visitorYear}.`
+          )}
         </div>
       </div>
     </footer>

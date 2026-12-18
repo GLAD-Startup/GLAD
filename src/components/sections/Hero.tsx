@@ -56,13 +56,15 @@ export default function Hero() {
         {/* Festive Hanging Ornaments */}
         <div
           aria-hidden="true"
-          className="hidden sm:block absolute top-0 left-[22px] xl:left-[38px] z-30 pointer-events-none"
+          data-intro="hero-ornament"
+          className="hidden sm:block absolute top-0 left-[22px] xl:left-[38px] z-30 pointer-events-none origin-top will-change-transform"
         >
           <HangingOrnament color="gold" className="w-[28px] h-[48px]" />
         </div>
         <div
           aria-hidden="true"
-          className="hidden sm:block absolute top-0 right-[22px] xl:right-[44px] z-30 pointer-events-none"
+          data-intro="hero-ornament"
+          className="hidden sm:block absolute top-0 right-[22px] xl:right-[44px] z-30 pointer-events-none origin-top will-change-transform"
         >
           <HangingOrnament color="crimson" className="w-[32px] h-[54px]" />
         </div>

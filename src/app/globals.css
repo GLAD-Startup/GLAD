@@ -14,6 +14,18 @@
   --line-solid:  #E2E2DD;
   --rail-bg:     #0A0A0B;   /* INVERTED */
   --rail-fg:     #FBFBF9;   /* INVERTED */
+
+  /* Festive seasonal layer tokens (reads via CSS var() & Canvas getComputedStyle) */
+  --festive-snow:       #FFFFFF;
+  --festive-frost-soft: #ECF4FD;
+  --festive-frost:      #C5DCF2;
+  --festive-contour:    #749AC2;
+  --festive-pine:       #2F5E2E;
+  --festive-pine-deep:  #1E4620;
+  --festive-lamp:       #C99A2E;
+  --festive-berry:      #B91C1C;
+  --festive-berry-deep: #991B1B;
+  --festive-bark:       #6D4C41;
 }
 
 @theme {
@@ -29,6 +41,17 @@
   --color-line-solid: var(--line-solid);
   --color-rail-bg: var(--rail-bg);
   --color-rail-fg: var(--rail-fg);
+
+  --color-festive-snow: var(--festive-snow);
+  --color-festive-frost-soft: var(--festive-frost-soft);
+  --color-festive-frost: var(--festive-frost);
+  --color-festive-contour: var(--festive-contour);
+  --color-festive-pine: var(--festive-pine);
+  --color-festive-pine-deep: var(--festive-pine-deep);
+  --color-festive-lamp: var(--festive-lamp);
+  --color-festive-berry: var(--festive-berry);
+  --color-festive-berry-deep: var(--festive-berry-deep);
+  --color-festive-bark: var(--festive-bark);
 
   --font-sans: 'General Sans', var(--font-noto-devanagari), 'Noto Sans Devanagari', 'Helvetica Neue', Arial, sans-serif;
 }
@@ -395,6 +418,12 @@ html.intro-armed [data-intro="headline-line"] {
 
 html.intro-armed [data-intro="eyebrow"] {
   opacity: 0 !important;
+}
+
+html.intro-armed [data-intro="hero-ornament"] {
+  opacity: 0 !important;
+  transform: translate3d(0, -18px, 0) scaleY(0.72) !important;
+  transform-origin: top center !important;
 }
 
 /* ── Cal.com Modal Integration ───────────────────────── */

@@ -4,8 +4,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
 import clsx from 'clsx';
 import { POINTER_HAND_PATH, POINTER_VIEWBOX } from './cursorPath';
+import { useFestive, useSnowEnabled } from '@/lib/festive';
 
-type CursorMode = 'default' | 'pointer' | 'view';
+type CursorMode = 'default' | 'pointer' | 'view' | 'brush';
 
 export default function Cursor() {
   const cursorRef = useRef<HTMLDivElement>(null);
@@ -13,10 +14,21 @@ export default function Cursor() {
   const viewTextRef = useRef<string>('VIEW');
   const viewSubtextRef = useRef<string>('');
 
+  const isFestive = useFestive();
+  const snowEnabled = useSnowEnabled();
+  const brushAllowedRef = useRef(false);
+
   const [mode, setMode] = useState<CursorMode>('default');
   const [viewText, setViewText] = useState<string>('VIEW');
   const [viewSubtext, setViewSubtext] = useState<string>('');
   const [isVisible, setIsVisible] = useState(false);
+
+  useEffect(() => {
+    const reduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    brushAllowedRef.current = isFestive && snowEnabled && !reduced;
+  }, [isFestive, snowEnabled]);
 
   useEffect(() => {
     const checkEnabled = () => {
@@ -37,6 +49,39 @@ export default function Cursor() {
 
     const xTo = gsap.quickTo(cursor, 'x', { duration: 0.2, ease: 'power3' });
     const yTo = gsap.quickTo(cursor, 'y', { duration: 0.2, ease: 'power3' });
+
+    let capCanvases: HTMLCanvasElement[] = [];
+    const refreshCapCanvases = () => {
+      capCanvases = Array.from(
+        document.querySelectorAll<HTMLCanvasElement>('[data-snow-canvas]')
+      );
+    };
+    refreshCapCanvases();
+
+    const observer = new MutationObserver(refreshCapCanvases);
+    observer.observe(document.body, { childList: true, subtree: true });
+
+    const isInsideSnowCap = (x: number, y: number): boolean => {
+      if (!brushAllowedRef.current || capCanvases.length === 0) return false;
+      for (let i = 0; i < capCanvases.length; i++) {
+        const capCanvas = capCanvases[i];
+        const capRect = capCanvas.getBoundingClientRect();
+        if (capRect.width <= 0) continue;
+        if (
+          x >= capRect.left - 14 &&
+          x <= capRect.right + 14 &&
+          y >= capRect.top - 14 &&
+          y <= capRect.bottom + 14
+        ) {
+          const collector = capCanvas.closest<HTMLElement>('[data-snow-collect]');
+          const isFixed = collector?.dataset.snowCollect === 'fixed';
+          const topBound = collector ? collector.getBoundingClientRect().top : capRect.top;
+          if (!isFixed && topBound < 76) continue;
+          return true;
+        }
+      }
+      return false;
+    };
 
     const handleMouseMove = (e: MouseEvent) => {
       if (!checkEnabled()) {
@@ -74,6 +119,8 @@ export default function Cursor() {
         }
       } else if (isClickable) {
         nextMode = 'pointer';
+      } else if (isInsideSnowCap(e.clientX, e.clientY)) {
+        nextMode = 'brush';
       }
 
       if (modeRef.current !== nextMode) {
@@ -110,12 +157,17 @@ export default function Cursor() {
       window.removeEventListener('mousemove', handleMouseMove);
       document.documentElement.removeEventListener('mouseleave', handleMouseLeave);
       document.documentElement.removeEventListener('mouseenter', handleMouseEnter);
+      observer.disconnect();
     };
   }, []);
+
+  const effectiveMode: CursorMode =
+    mode === 'brush' && (!isFestive || !snowEnabled) ? 'default' : mode;
 
   return (
     <div
       ref={cursorRef}
+      data-cursor-mode={effectiveMode}
       className={clsx(
         'fixed top-0 left-0 pointer-events-none z-[99999] will-change-transform select-none hidden min-[810px]:block',
         !isVisible && 'opacity-0'
@@ -125,13 +177,15 @@ export default function Cursor() {
         mixBlendMode: 'difference',
       }}
     >
-      {/* 1. Default State: 10px solid white dot with difference blend mode */}
+      {/* 1. Default & Brush State: 10px circle dot that stretches into a 34x7px brush pill over snow caps */}
       <div
         className={clsx(
-          'absolute top-0 left-0 -translate-x-1/2 -translate-y-1/2 w-[10px] h-[10px] rounded-full bg-white will-change-transform',
-          mode === 'default'
-            ? 'scale-100 opacity-100 transition-all duration-250 ease-[cubic-bezier(0.34,1.56,0.64,1)]'
-            : 'scale-0 opacity-0 transition-all duration-180 ease-in pointer-events-none'
+          'absolute top-0 left-0 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white will-change-transform',
+          effectiveMode === 'brush'
+            ? 'w-[34px] h-[7px] scale-100 opacity-100 transition-all duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)]'
+            : effectiveMode === 'default'
+              ? 'w-[10px] h-[10px] scale-100 opacity-100 transition-all duration-250 ease-[cubic-bezier(0.34,1.56,0.64,1)]'
+              : 'w-[10px] h-[10px] scale-0 opacity-0 transition-all duration-180 ease-in pointer-events-none'
         )}
       />
 
@@ -139,7 +193,7 @@ export default function Cursor() {
       <div
         className={clsx(
           'absolute top-0 left-0 will-change-transform origin-[3.2px_0px]',
-          mode === 'pointer'
+          effectiveMode === 'pointer'
             ? 'scale-100 opacity-100 rotate-0 -translate-x-[3.2px] -translate-y-0 transition-all duration-250 ease-[cubic-bezier(0.34,1.56,0.64,1)]'
             : 'scale-0 opacity-0 -rotate-12 -translate-x-[3.2px] -translate-y-0 transition-all duration-180 ease-in pointer-events-none'
         )}
@@ -164,7 +218,7 @@ export default function Cursor() {
         className={clsx(
           'absolute top-0 left-0 -translate-x-1/2 -translate-y-1/2 rounded-[999px] flex items-center justify-center transition-all duration-200 ease-out overflow-hidden will-change-transform bg-white text-black',
           viewSubtext ? 'px-[22px] py-[8px] min-h-[46px]' : 'px-4 h-[34px] min-w-[72px]',
-          mode === 'view'
+          effectiveMode === 'view'
             ? 'scale-100 opacity-100'
             : 'scale-0 opacity-0 pointer-events-none'
         )}

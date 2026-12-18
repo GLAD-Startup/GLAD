@@ -8,6 +8,7 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import clsx from 'clsx';
 import SnowCap from '@/components/christmas/SnowCap';
 import { HollySprig } from '@/components/christmas/ChristmasElements';
+import { useFestive } from '@/lib/festive';
 
 export interface ProjectCardProps {
   outerSrc: string;
@@ -46,6 +47,7 @@ export default function ProjectCard({
   innerH,
   className,
 }: ProjectCardProps) {
+  const isFestive = useFestive();
   const cardRef = useRef<HTMLDivElement>(null);
   const innerRef = useRef<HTMLDivElement>(null);
 
@@ -107,6 +109,7 @@ export default function ProjectCard({
       <Link
         href={href}
         data-cursor="view"
+        data-cursor-text={isFestive ? 'Unwrap' : undefined}
         className="block relative w-full h-full outline-none"
         aria-label={`${title} — ${category}`}
       >
