@@ -8,6 +8,8 @@ import PillButton from '@/components/ui/PillButton';
 import SectionEyebrow from '@/components/ui/SectionEyebrow';
 import Marquee from '@/components/ui/Marquee';
 import { testimonialsData, TestimonialItem } from '@/data/testimonials';
+import SnowCap from '@/components/christmas/SnowCap';
+import { HollySprig } from '@/components/christmas/ChristmasElements';
 
 // Named constant for easy tuning of total pin scroll distance
 const PIN_DISTANCE = '+=3400';
@@ -59,7 +61,12 @@ const cardConfigs: CardConfig[] = testimonialsData.map((item, idx) => {
 
 function TestimonialCardBody({ item }: { item: TestimonialItem }) {
   return (
-    <div className="w-full bg-[#0A0A0B] border border-white/12 rounded-[18px] p-[28px] sm:p-[34px] xl:p-[38px] shadow-[0_28px_70px_-16px_rgba(0,0,0,0.75)] select-none transition-transform duration-300">
+    <div
+      data-snow-collect
+      className="relative w-full bg-[#0A0A0B] border border-white/12 rounded-[18px] p-[28px] sm:p-[34px] xl:p-[38px] shadow-[0_28px_70px_-16px_rgba(0,0,0,0.75)] select-none transition-transform duration-300"
+    >
+      <SnowCap position="ledge" seed={(Number(item.id) % 3) as 0 | 1 | 2} />
+      <HollySprig className="w-[24px] h-[17px] absolute -top-[9px] right-5 z-40" />
       {/* Quote */}
       <p className="t-body text-[#FBFBF9] text-[16.5px] sm:text-[17.5px] xl:text-[18.5px] leading-[1.65] font-normal">
         &ldquo;{item.quote}&rdquo;

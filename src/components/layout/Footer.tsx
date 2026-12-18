@@ -9,6 +9,8 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import WordRail from '@/components/ui/WordRail';
 import PillButton from '@/components/ui/PillButton';
 import { siteConfig } from '@/data/site';
+import SnowCap from '@/components/christmas/SnowCap';
+import { MinimalChristmasTree, SnowflakeMark } from '@/components/christmas/ChristmasElements';
 
 export interface FooterProps {
   variant?: 'default' | 'work-detail';
@@ -233,12 +235,14 @@ export default function Footer({
           {[...filmstripImages, ...filmstripImages].map((item, idx) => (
             <div
               key={idx}
+              data-snow-collect
               className={`rounded-[10px] overflow-hidden bg-surface border border-line-solid relative shrink-0 ${item.offset}`}
               style={{
                 width: `${item.w}px`,
                 height: `${item.h}px`,
               }}
             >
+              <SnowCap position="inside" seed={(idx % 3) as 0 | 1 | 2} />
               <Image
                 src={item.src}
                 alt={`GLAD Studio portfolio visual ${idx + 1}`}
@@ -263,6 +267,11 @@ export default function Footer({
 
       {/* 4. CTA Line & Book a Discovery Call Button */}
       <div className="mt-[48px] xl:mt-[64px] px-[20px] text-center flex flex-col items-center gap-5">
+        <div className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-surface border border-line-solid text-[12px] font-medium text-fg-muted">
+          <MinimalChristmasTree className="w-[20px] h-[24px] shrink-0" />
+          <span>Merry Christmas from Vrindavan — Wishing you a joyful holiday season</span>
+          <SnowflakeMark className="w-3.5 h-3.5 text-accent shrink-0" />
+        </div>
         <h3 className="t-heading-sm text-fg leading-tight">
           Let&apos;s build something great together.
         </h3>
@@ -367,8 +376,10 @@ export default function Footer({
       {/* 6. Giant Faded Year Display Watermark (Centered with Increased Visibility & Smooth Scroll Slide-Up) */}
       <div
         ref={watermarkContainerRef}
-        className="w-full border-t border-line overflow-hidden select-none px-[20px] md:px-[28px] xl:px-[40px] pt-6 sm:pt-10 md:pt-14 xl:pt-16 pb-0 flex justify-center text-center"
+        data-snow-collect
+        className="relative w-full border-t border-line overflow-hidden select-none px-[20px] md:px-[28px] xl:px-[40px] pt-6 sm:pt-10 md:pt-14 xl:pt-16 pb-0 flex justify-center text-center"
       >
+        <SnowCap position="inside" seed={0} className="h-[14px]" />
         <div
           ref={watermarkRef}
           className="text-fg/[0.15] font-normal leading-[0.80] tracking-[-0.045em] whitespace-nowrap select-none will-change-transform text-center mx-auto -mb-[0.06em] translate-y-[0.02em]"

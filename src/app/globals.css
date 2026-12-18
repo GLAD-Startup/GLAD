@@ -444,3 +444,39 @@ cal-modal iframe {
 html.mobile-menu-open #floating-footer {
   display: none !important;
 }
+
+/* ── Christmas Theme: Snow Accumulation & Festive Motion ── */
+@keyframes christmas-twinkle {
+  0%, 100% {
+    opacity: 0.42;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+}
+
+.christmas-twinkle {
+  animation: christmas-twinkle 2.6s ease-in-out infinite;
+}
+
+@keyframes christmas-sway {
+  0%, 100% {
+    transform: rotate(-3deg);
+  }
+  50% {
+    transform: rotate(3deg);
+  }
+}
+
+.christmas-sway {
+  animation: christmas-sway 4.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .christmas-twinkle,
+  .christmas-sway {
+    animation: none !important;
+  }
+}

@@ -6,6 +6,8 @@ import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import SectionEyebrow from '@/components/ui/SectionEyebrow';
 import { faqsData } from '@/data/faq';
+import SnowCap from '@/components/christmas/SnowCap';
+import { MinimalChristmasTree } from '@/components/christmas/ChristmasElements';
 
 const rotatingTeam = [
   {
@@ -88,7 +90,7 @@ export default function Faq() {
         <div className="px-[20px] md:px-[28px] xl:px-[40px] grid grid-cols-1 xl:grid-cols-[500px_1fr] gap-[36px] sm:gap-[48px] xl:gap-[72px] items-start">
           {/* Left Column: FAQ Display, Rotating Leadership Photo, and Statement overlapping underneath */}
           <div className="flex flex-col">
-            <div className="overflow-hidden pb-[0.3em] -mb-[0.3em]">
+            <div className="overflow-hidden pb-[0.3em] -mb-[0.3em] flex items-end gap-4">
               <h2
                 ref={headlineRef}
                 className="t-display-sm text-fg inline-block will-change-transform"
@@ -107,15 +109,18 @@ export default function Faq() {
                   </span>
                 ))}
               </h2>
+              <MinimalChristmasTree className="w-[38px] h-[46px] sm:w-[48px] sm:h-[58px] mb-3 shrink-0" />
             </div>
 
             {/* Rotating Leadership Photo */}
             <div
+              data-snow-collect
               data-cursor="view"
               data-cursor-text={rotatingTeam[currentTeamIdx].name}
               data-cursor-subtext={rotatingTeam[currentTeamIdx].role}
               className="mt-[20px] sm:mt-[28px] xl:mt-[42px] w-[150px] sm:w-[180px] xl:w-[240px] h-[150px] sm:h-[180px] xl:h-[240px] rounded-[12px] overflow-hidden bg-surface border border-line-solid relative shrink-0 z-[1] shadow-lg"
             >
+              <SnowCap position="inside" seed={1} />
               {rotatingTeam.map((member, idx) => (
                 <Image
                   key={member.src}

@@ -6,6 +6,7 @@ import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import WordRail from '@/components/ui/WordRail';
 import { processRows } from '@/data/process';
+import SnowCap from '@/components/christmas/SnowCap';
 
 const processVisuals = [
   {
@@ -179,6 +180,7 @@ export default function Tenure() {
           {/* Corner Process Visual — Decoupled and strictly anchored on the right */}
           <div className="mt-4 md:mt-0 md:absolute md:right-[28px] xl:right-[40px] md:top-[48px] xl:top-[60px] z-10">
             <div
+              data-snow-collect
               data-cursor="view"
               data-cursor-text={processVisuals[wordIdx].title}
               data-cursor-subtext={processVisuals[wordIdx].subtitle}
@@ -191,6 +193,7 @@ export default function Tenure() {
               }}
               className="w-[150px] md:w-[175px] xl:w-[200px] h-[195px] md:h-[225px] xl:h-[260px] rounded-[12px] overflow-hidden bg-surface border border-line-solid relative shadow-2xl group cursor-pointer transition-all duration-300 hover:scale-[1.03] hover:border-fg/40"
             >
+              <SnowCap position="inside" seed={2} />
               {processVisuals.map((visual, idx) => (
                 <Image
                   key={visual.src}

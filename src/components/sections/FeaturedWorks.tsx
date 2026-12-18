@@ -9,6 +9,7 @@ import PillButton from '@/components/ui/PillButton';
 import SectionEyebrow from '@/components/ui/SectionEyebrow';
 import ProjectCard from '@/components/ui/ProjectCard';
 import { projectsData } from '@/data/work';
+import { SnowflakeMark } from '@/components/christmas/ChristmasElements';
 
 export default function FeaturedWorks() {
   const sectionRef = useRef<HTMLElement>(null);
@@ -60,7 +61,7 @@ export default function FeaturedWorks() {
               <span className="inline-flex items-center px-3 py-1 rounded-full text-[11px] font-mono font-semibold uppercase tracking-wider bg-accent text-white shadow-sm">
                 Case Studies
               </span>
-              <span className="text-fg-dim font-light text-[28px] select-none">/</span>
+              <SnowflakeMark className="w-6 h-6 text-accent/75 shrink-0" />
               <span
                 className="text-fg-muted font-normal tracking-tight inline-flex items-center pb-[0.24em] pt-[0.10em]"
                 style={{
@@ -71,11 +72,11 @@ export default function FeaturedWorks() {
               >
                 Shipped Software
               </span>
-              <span className="text-fg-dim font-light text-[28px] select-none">/</span>
+              <SnowflakeMark className="w-5 h-5 text-fg-dim shrink-0" />
               <span className="text-fg-muted font-medium text-[13.5px] uppercase tracking-widest">
                 GLAD STUDIO®
               </span>
-              <span className="text-fg-dim font-light text-[28px] select-none">/</span>
+              <SnowflakeMark className="w-5 h-5 text-accent/75 shrink-0" />
             </div>
           </Marquee>
         </div>

@@ -7,6 +7,7 @@ import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import WordRail from '@/components/ui/WordRail';
 import CyclingWord from '@/components/hero/CyclingWord';
+import { HangingOrnament } from '@/components/christmas/ChristmasElements';
 
 const TOTAL_FRAMES = 3;
 
@@ -52,6 +53,19 @@ export default function Hero() {
         ref={containerRef}
         className="relative w-full h-auto xl:h-[460px] pt-[24px] md:pt-[32px] xl:pt-[36px] px-[20px] md:px-[28px] xl:px-[40px] pb-8 xl:pb-0 bg-bg select-none flex flex-col justify-between"
       >
+        {/* Festive Hanging Ornaments */}
+        <div
+          aria-hidden="true"
+          className="hidden sm:block absolute top-0 left-[22px] xl:left-[38px] z-30 pointer-events-none"
+        >
+          <HangingOrnament color="gold" className="w-[28px] h-[48px]" />
+        </div>
+        <div
+          aria-hidden="true"
+          className="hidden sm:block absolute top-0 right-[22px] xl:right-[44px] z-30 pointer-events-none"
+        >
+          <HangingOrnament color="crimson" className="w-[32px] h-[54px]" />
+        </div>
         {/* Headline — hard 4 lines on desktop/tablet, natural wrapping on mobile with line masks */}
         <h1 className="t-heading max-w-[580px] text-fg relative z-10 pl-[16px] sm:pl-[28px] xl:pl-[36px]">
           <span className="block overflow-hidden">

@@ -6,6 +6,7 @@ import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import PillButton from '@/components/ui/PillButton';
 import SectionEyebrow from '@/components/ui/SectionEyebrow';
+import SnowCap from '@/components/christmas/SnowCap';
 
 const statementWords = [
   'We',
@@ -155,11 +156,13 @@ export default function Profile() {
         {/* Media Item A: Team Photo 1 (Arjun) */}
         <div
           ref={photoACardRef}
+          data-snow-collect
           data-cursor="view"
           data-cursor-text="Arjun Singh Rajput"
           data-cursor-subtext="CEO & Head of Strategy"
           className="w-full max-w-[340px] sm:max-w-[380px] h-[380px] sm:h-[440px] mx-auto xl:mx-0 xl:w-[326px] xl:h-[480px] xl:absolute xl:left-[40px] xl:top-[155px] z-[2] rounded-[12px] overflow-hidden bg-surface border border-line-solid shadow-2xl relative shrink-0 will-change-transform"
         >
+          <SnowCap position="inside" seed={0} />
           <div
             ref={photoAInnerRef}
             className="w-full h-[140%] -top-[20%] absolute left-0 will-change-transform"
@@ -202,11 +205,13 @@ export default function Profile() {
         {/* Media Item B: Team Photo 2 (Jatin) */}
         <div
           ref={photoBCardRef}
+          data-snow-collect
           data-cursor="view"
           data-cursor-text="Jatin Khetan"
           data-cursor-subtext="CFO & Head of Product & Design"
           className="w-full max-w-[340px] sm:max-w-[440px] h-[420px] sm:h-[520px] mx-auto xl:mx-0 xl:w-[452px] xl:h-[660px] xl:absolute xl:right-[40px] xl:top-[380px] z-[2] rounded-[12px] overflow-hidden bg-surface border border-line-solid shadow-2xl relative shrink-0 will-change-transform"
         >
+          <SnowCap position="inside" seed={1} />
           <div
             ref={photoBInnerRef}
             className="w-full h-[140%] -top-[20%] absolute left-0 will-change-transform"
@@ -224,11 +229,13 @@ export default function Profile() {
         {/* Media Item C: Team Photo 3 (Somesh) */}
         <div
           ref={photoCCardRef}
+          data-snow-collect
           data-cursor="view"
           data-cursor-text="Somesh Rajput"
           data-cursor-subtext="CTO & Head of Engineering"
           className="w-full max-w-[340px] sm:max-w-[380px] h-[380px] sm:h-[440px] mx-auto xl:mx-0 xl:w-[326px] xl:h-[480px] xl:absolute xl:left-[40px] xl:top-[842px] z-[2] rounded-[12px] overflow-hidden bg-surface border border-line-solid shadow-2xl relative shrink-0 will-change-transform"
         >
+          <SnowCap position="inside" seed={2} />
           <div
             ref={photoCInnerRef}
             className="w-full h-[140%] -top-[20%] absolute left-0 will-change-transform"
@@ -246,11 +253,13 @@ export default function Profile() {
         {/* Media Item D: Team Photo 4 (Parth) */}
         <div
           ref={photoDCardRef}
+          data-snow-collect
           data-cursor="view"
           data-cursor-text="Parth Garg"
           data-cursor-subtext="COO & Head of Operations"
           className="w-full max-w-[340px] sm:max-w-[380px] h-[380px] sm:h-[440px] mx-auto xl:mx-0 xl:w-[326px] xl:h-[480px] xl:absolute xl:left-[calc(50%-163px)] xl:top-[940px] z-[2] rounded-[12px] overflow-hidden bg-surface border border-line-solid shadow-2xl relative shrink-0 will-change-transform"
         >
+          <SnowCap position="inside" seed={0} />
           <div
             ref={photoDInnerRef}
             className="w-full h-[140%] -top-[20%] absolute left-0 will-change-transform"

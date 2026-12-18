@@ -7,6 +7,8 @@ import clsx from 'clsx';
 import { Phone, ArrowUpRight } from 'lucide-react';
 import { siteConfig } from '@/data/site';
 import { openCalModal } from '@/components/providers/CalProvider';
+import { HollySprig, NavFairyLights, SnowflakeMark } from '@/components/christmas/ChristmasElements';
+import SnowCap from '@/components/christmas/SnowCap';
 
 interface RollingNavLinkProps {
   href: string;
@@ -306,18 +308,20 @@ export default function Nav() {
     <>
       <div data-intro="nav" className="fixed top-0 left-0 right-0 z-50 pointer-events-none flex justify-center w-full select-none">
         <nav
+          data-snow-collect="fixed"
           className={clsx(
             'w-full h-[82px] bg-bg pointer-events-auto relative will-change-transform transition-transform duration-[600ms] ease-[cubic-bezier(0.25,1,0.5,1)]',
             navVisible || mobileMenuOpen ? 'translate-y-0' : '-translate-y-full'
           )}
         >
+          <SnowCap position="inside" seed={1} className="h-[10px]" />
           <div className="w-full h-full px-[20px] md:px-[28px] xl:px-[40px] relative flex items-center justify-between">
             {/* Left Column: GLAD Studio Logo */}
             <div className="flex items-center">
               <Link
                 href="/"
                 data-cursor="link"
-                className="flex items-center transition-opacity duration-200 hover:opacity-85"
+                className="relative flex items-center transition-opacity duration-200 hover:opacity-85"
                 aria-label={`${siteConfig.name} Home`}
               >
                 <img
@@ -326,6 +330,7 @@ export default function Nav() {
                   style={{ height: '42px', width: 'auto' }}
                   className="block object-contain"
                 />
+                <HollySprig className="w-[26px] h-[18px] -ml-1 -mt-5 rotate-[14deg]" />
               </Link>
             </div>
 
@@ -471,11 +476,14 @@ export default function Nav() {
 
             {/* Desktop & Tablet Right Column (>=1024px) */}
             <div className="hidden lg:flex flex-col items-end text-right justify-center gap-1">
-              <span className="text-[13px] font-semibold text-fg leading-tight">
-                Based in {siteConfig.location.city} <span lang="hi">{siteConfig.location.countryHi}</span>
+              <span className="text-[13px] font-semibold text-fg leading-tight inline-flex items-center gap-1.5">
+                <SnowflakeMark className="w-3.5 h-3.5 text-accent" />
+                <span>
+                  Based in {siteConfig.location.city} <span lang="hi">{siteConfig.location.countryHi}</span>
+                </span>
               </span>
               <span className="text-[13px] font-normal text-fg-muted leading-tight">
-                Software & AI Product Studio
+                Software &amp; AI Product Studio · Festive Edition
               </span>
             </div>
 
@@ -504,10 +512,11 @@ export default function Nav() {
             </button>
           </div>
 
-          {/* Nav Hairline */}
+          {/* Nav Hairline & Twinkling Fairy Lights */}
           <div
             className="absolute bottom-0 left-0 right-0 h-[1px] bg-line origin-left"
           />
+          <NavFairyLights />
         </nav>
       </div>
 

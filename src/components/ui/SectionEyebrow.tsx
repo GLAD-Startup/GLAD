@@ -1,5 +1,6 @@
 import React from 'react';
 import clsx from 'clsx';
+import { SnowflakeMark } from '@/components/christmas/ChristmasElements';
 
 export interface SectionEyebrowProps {
   left: React.ReactNode;
@@ -25,8 +26,11 @@ export default function SectionEyebrow({
       )}
     >
       {/* Left Item */}
-      <span className="t-eyebrow eyebrow-shimmer-white truncate flex-1 min-w-0 min-[810px]:flex-initial min-[810px]:max-w-none inline-block py-0.5 pr-2">
-        © {left}
+      <span className="inline-flex items-center gap-1.5 flex-1 min-w-0 min-[810px]:flex-initial min-[810px]:max-w-none pr-2">
+        <SnowflakeMark className="w-3 h-3 text-accent shrink-0" />
+        <span className="t-eyebrow eyebrow-shimmer-white truncate inline-block py-0.5">
+          © {left}
+        </span>
       </span>
 
       {/* Center Index — strictly desktop (>=810px) */}

@@ -1,6 +1,7 @@
 import React from 'react';
 import clsx from 'clsx';
 import Marquee from '@/components/ui/Marquee';
+import SnowCap from '@/components/christmas/SnowCap';
 
 export interface WordRailProps {
   items: string[];
@@ -11,11 +12,13 @@ export interface WordRailProps {
 export default function WordRail({ items, className, contentClassName }: WordRailProps) {
   return (
     <div
+      data-snow-collect
       className={clsx(
         'relative z-0 w-full h-[26px] bg-rail-bg text-rail-fg select-none overflow-hidden',
         className
       )}
     >
+      <SnowCap position="rail" seed={1} />
       {/* 1. Desktop & Tablet Static Row (>=810px) */}
       <div
         className={clsx(

@@ -6,6 +6,8 @@ import Image from 'next/image';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import clsx from 'clsx';
+import SnowCap from '@/components/christmas/SnowCap';
+import { HollySprig } from '@/components/christmas/ChristmasElements';
 
 export interface ProjectCardProps {
   outerSrc: string;
@@ -109,7 +111,12 @@ export default function ProjectCard({
         aria-label={`${title} — ${category}`}
       >
         {/* Outer Image Box */}
-        <div className="relative w-full h-full rounded-[12px] sm:rounded-[14px] overflow-hidden bg-surface border border-line-solid">
+        <div
+          data-snow-collect
+          className="relative w-full h-full rounded-[12px] sm:rounded-[14px] overflow-hidden bg-surface border border-line-solid"
+        >
+          <SnowCap position="inside" seed={(Number(index) % 3) as 0 | 1 | 2} />
+          <HollySprig className="w-[26px] h-[18px] absolute top-2.5 right-3 z-30 opacity-90" />
           {/* Outer Image (Reduced dimming on hover) */}
           <div className="w-full h-full relative transition-all duration-700 ease-[cubic-bezier(0.25,1,0.5,1)] group-hover:scale-[1.02] group-hover:opacity-75">
             <Image

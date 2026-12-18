@@ -6,6 +6,7 @@ import Link from 'next/link';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import SectionEyebrow from '@/components/ui/SectionEyebrow';
+import SnowCap from '@/components/christmas/SnowCap';
 
 const useIsomorphicLayoutEffect =
   typeof window !== 'undefined' ? useLayoutEffect : useEffect;
@@ -466,6 +467,7 @@ export default function Clients() {
                 ref={(el) => {
                   cardsRef.current[idx] = el;
                 }}
+                data-snow-collect
                 data-cursor="view"
                 className="perspective-card absolute [backface-visibility:hidden] [transform-style:preserve-3d] [transform-origin:50%_50%] rounded-[16px] overflow-hidden bg-surface border border-line-solid transition-[box-shadow] duration-200"
                 style={{
@@ -477,6 +479,7 @@ export default function Clients() {
                   top: '50%',
                 }}
               >
+                <SnowCap position="inside" seed={(idx % 3) as 0 | 1 | 2} />
                 <PerspectiveCardContent
                   src={card.src}
                   label={card.label}
@@ -502,13 +505,15 @@ export default function Clients() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 mt-4">
-              {productCards.map((card) => (
+              {productCards.map((card, idx) => (
                 <Link
                   key={card.id}
                   href={card.href}
+                  data-snow-collect
                   data-cursor="link"
                   className="rounded-[16px] overflow-hidden bg-surface border border-line-solid relative flex flex-col group transition-all duration-300 hover:shadow-lg"
                 >
+                  <SnowCap position="inside" seed={(idx % 3) as 0 | 1 | 2} />
                   <div className="relative w-full h-[200px] sm:h-[220px] overflow-hidden">
                     <PerspectiveCardContent
                       src={card.src}

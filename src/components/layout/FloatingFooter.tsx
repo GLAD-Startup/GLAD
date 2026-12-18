@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { Briefcase, LayoutGrid, Mail, Phone, ArrowUp } from 'lucide-react';
 import clsx from 'clsx';
 import { openCalModal } from '@/components/providers/CalProvider';
+import SnowCap from '@/components/christmas/SnowCap';
+import { HollySprig } from '@/components/christmas/ChristmasElements';
 
 export default function FloatingFooter() {
   const [isVisible, setIsVisible] = useState(false);
@@ -99,13 +101,16 @@ export default function FloatingFooter() {
     >
       <nav
         aria-label="Floating Quick Navigation"
+        data-snow-collect="fixed"
         className={clsx(
-          'pointer-events-auto flex items-center gap-1 sm:gap-1.5 p-1 sm:p-1.5 md:p-2 rounded-full',
+          'relative pointer-events-auto flex items-center gap-1 sm:gap-1.5 p-1 sm:p-1.5 md:p-2 rounded-full',
           'bg-[#FBFBF9]/92 backdrop-blur-xl',
           'border border-black/[0.08]',
           'shadow-[0_12px_36px_rgba(0,0,0,0.10),0_2px_6px_rgba(0,0,0,0.04)] select-none max-w-[calc(100vw-16px)]'
         )}
       >
+        <SnowCap position="ledge" seed={2} className="left-[16px] right-[16px] -top-[10px] h-[16px]" />
+        <HollySprig className="hidden sm:block w-[22px] h-[16px] -ml-0.5 mr-0.5 shrink-0" />
         {/* Services Link */}
         <Link
           href="/services"

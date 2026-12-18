@@ -6,6 +6,7 @@ import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import WordRail from '@/components/ui/WordRail';
 import SectionEyebrow from '@/components/ui/SectionEyebrow';
+import SnowCap from '@/components/christmas/SnowCap';
 
 
 const whyUsRows = [
@@ -123,7 +124,11 @@ export default function Awards() {
                     {row.desc}
                   </p>
                   <div className="flex items-center justify-end w-full">
-                    <div className="relative w-full max-w-[380px] aspect-[16/9] rounded-[10px] overflow-hidden bg-[#0A0A0B] border border-line-solid shadow-xl group/card transition-all duration-500 hover:scale-[1.03] hover:border-fg/50 hover:shadow-2xl">
+                    <div
+                      data-snow-collect
+                      className="relative w-full max-w-[380px] aspect-[16/9] rounded-[10px] overflow-hidden bg-[#0A0A0B] border border-line-solid shadow-xl group/card transition-all duration-500 hover:scale-[1.03] hover:border-fg/50 hover:shadow-2xl"
+                    >
+                      <SnowCap position="inside" seed={(idx % 3) as 0 | 1 | 2} />
                       <Image
                         src={row.image}
                         alt={`${row.value} — ${row.desc}`}
@@ -145,7 +150,11 @@ export default function Awards() {
                     <p className="t-body-sm text-fg-muted max-w-[340px]">{row.desc}</p>
                   </div>
                   <div className="flex items-center justify-end">
-                    <div className="relative w-full max-w-[280px] aspect-[16/9] rounded-[8px] overflow-hidden bg-[#0A0A0B] border border-line-solid shadow-lg">
+                    <div
+                      data-snow-collect
+                      className="relative w-full max-w-[280px] aspect-[16/9] rounded-[8px] overflow-hidden bg-[#0A0A0B] border border-line-solid shadow-lg"
+                    >
+                      <SnowCap position="inside" seed={(idx % 3) as 0 | 1 | 2} />
                       <Image
                         src={row.image}
                         alt={`${row.value} — ${row.desc}`}
@@ -164,7 +173,11 @@ export default function Awards() {
                     <span className="text-[15px] text-accent font-semibold">{row.metric}</span>
                   </div>
                   <p className="t-body-sm text-fg-muted">{row.desc}</p>
-                  <div className="relative w-full aspect-[16/9] rounded-[8px] overflow-hidden bg-[#0A0A0B] border border-line-solid mt-1 shadow-md">
+                  <div
+                    data-snow-collect
+                    className="relative w-full aspect-[16/9] rounded-[8px] overflow-hidden bg-[#0A0A0B] border border-line-solid mt-1 shadow-md"
+                  >
+                    <SnowCap position="inside" seed={(idx % 3) as 0 | 1 | 2} />
                     <Image
                       src={row.image}
                       alt={`${row.value} — ${row.desc}`}

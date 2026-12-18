@@ -6,6 +6,7 @@ import Link from 'next/link';
 import gsap from 'gsap';
 import clsx from 'clsx';
 import { ArticleItem } from '@/data/insights';
+import SnowCap from '@/components/christmas/SnowCap';
 
 export interface ArticleCardProps {
   id: number;
@@ -165,11 +166,13 @@ export default function ArticleCard({
         <Link href={targetHref} className="block relative w-full h-full">
           {/* 1. Cover Image Container (100% trigger area) */}
           <div
+            data-snow-collect
             data-cursor="view"
             className="relative rounded-[12px] overflow-hidden bg-surface border border-line-solid shadow-sm cursor-pointer w-full h-full"
             onMouseEnter={handleMouseEnter}
             onMouseLeave={handleMouseLeave}
           >
+            <SnowCap position="inside" seed={(id % 3) as 0 | 1 | 2} />
             <div className="w-full h-full relative">
               <Image
                 src={article.coverSrc}
@@ -278,7 +281,11 @@ export default function ArticleCard({
       {/* Mobile & Tablet Flow (<1024px): Stack in normal flow at full opacity and scale, static category label */}
       <div className="block xl:hidden w-full max-w-[640px] mx-auto bg-surface border border-line-solid rounded-[14px] p-5 sm:p-6 shadow-md">
         <Link href={targetHref} className="block">
-          <div className="relative w-full aspect-[16/10] rounded-[10px] overflow-hidden bg-surface-2 border border-line-solid">
+          <div
+            data-snow-collect
+            className="relative w-full aspect-[16/10] rounded-[10px] overflow-hidden bg-surface-2 border border-line-solid"
+          >
+            <SnowCap position="inside" seed={(id % 3) as 0 | 1 | 2} />
             <Image
               src={article.coverSrc}
               alt={`${article.title} cover`}

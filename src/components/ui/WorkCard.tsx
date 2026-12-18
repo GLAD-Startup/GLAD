@@ -4,6 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { ProjectItem } from '@/data/work';
+import SnowCap from '@/components/christmas/SnowCap';
 
 interface WorkCardProps {
   project: ProjectItem;
@@ -20,7 +21,11 @@ export default function WorkCard({ project, priority = false }: WorkCardProps) {
         aria-label={`${project.title} — ${project.category}`}
       >
         {/* Outer Card Container */}
-        <div className="relative w-full aspect-[16/10.5] rounded-[14px] sm:rounded-[16px] overflow-hidden bg-surface border border-line-solid">
+        <div
+          data-snow-collect
+          className="relative w-full aspect-[16/10.5] rounded-[14px] sm:rounded-[16px] overflow-hidden bg-surface border border-line-solid"
+        >
+          <SnowCap position="inside" seed={(Number(project.index) % 3) as 0 | 1 | 2} />
           {/* Outer Background Image (Reduced dimming on hover) */}
           <div className="w-full h-full relative transition-all duration-700 ease-[cubic-bezier(0.25,1,0.5,1)] group-hover:scale-[1.02] group-hover:opacity-75">
             <Image

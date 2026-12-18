@@ -3,6 +3,7 @@
 import React, { useRef, useEffect } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import { SantaHat, SnowflakeMark } from '@/components/christmas/ChristmasElements';
 
 export default function Wordmark() {
   const containerRef = useRef<HTMLElement>(null);
@@ -49,7 +50,20 @@ export default function Wordmark() {
           transformOrigin: 'center center',
         }}
       >
-        <span>GLAD</span>{' '}
+        <span className="relative inline-block">
+          <SantaHat
+            className="absolute z-30"
+            style={{
+              top: '-0.095em',
+              left: '-0.02em',
+              width: '0.32em',
+              height: '0.26em',
+              transform: 'rotate(-20deg)',
+              transformOrigin: '50% 80%',
+            }}
+          />
+          <span>GLAD</span>
+        </span>{' '}
         <span className="relative inline-block">
           {/* Base dim layer during drop and hold */}
           <span
@@ -76,10 +90,11 @@ export default function Wordmark() {
           </span>
         </span>
         <sup
-          className="tracking-normal font-normal ml-0.5"
+          className="tracking-normal font-normal ml-0.5 relative inline-flex items-center gap-[0.08em]"
           style={{ fontSize: '0.30em', verticalAlign: 'super' }}
         >
-          ®
+          <span>®</span>
+          <SnowflakeMark className="w-[0.55em] h-[0.55em] text-accent opacity-80" />
         </sup>
       </div>
     </section>

@@ -7,6 +7,8 @@ import WordRail from '@/components/ui/WordRail';
 import SectionEyebrow from '@/components/ui/SectionEyebrow';
 import PillButton from '@/components/ui/PillButton';
 import { engagementTiers } from '@/data/engagement';
+import SnowCap from '@/components/christmas/SnowCap';
+import { HollySprig } from '@/components/christmas/ChristmasElements';
 
 const ENGAGEMENT_SYNONYMS = [
   'Tailored Scope.',
@@ -166,6 +168,7 @@ export default function Pricing() {
             return (
               <div
                 key={plan.id}
+                data-snow-collect
                 data-cursor="link"
                 className={`border rounded-[14px] pt-[28px] px-[20px] sm:px-[24px] pb-[30px] flex flex-col justify-between transition-colors duration-200 relative ${
                   isFeatured
@@ -173,9 +176,11 @@ export default function Pricing() {
                     : 'bg-surface border-line-solid hover:bg-surface-2'
                 }`}
               >
+                <SnowCap position="ledge" seed={(Number(plan.id) % 3) as 0 | 1 | 2} />
                 {plan.badge && (
-                  <div className="absolute -top-3 right-6 bg-accent text-white text-[10.5px] font-semibold uppercase tracking-wider px-3 py-0.5 rounded-full shadow-sm">
-                    {plan.badge}
+                  <div className="absolute -top-3 right-6 bg-accent text-white text-[10.5px] font-semibold uppercase tracking-wider px-3 py-0.5 rounded-full shadow-sm z-40 inline-flex items-center gap-1.5">
+                    <HollySprig className="w-[18px] h-[13px] -ml-1" />
+                    <span>{plan.badge}</span>
                   </div>
                 )}
                 <div>

@@ -9,6 +9,7 @@ import clsx from 'clsx';
 import WordRail from '@/components/ui/WordRail';
 import SectionEyebrow from '@/components/ui/SectionEyebrow';
 import { servicesData } from '@/data/services';
+import { HangingOrnament } from '@/components/christmas/ChristmasElements';
 
 const servicesWithImages = [
   {
@@ -89,7 +90,7 @@ export default function Services() {
     <section ref={sectionRef} id="services" className="relative w-full bg-bg select-none">
       {/* 1. Headline */}
       <div className="pt-[24px] md:pt-[30px] xl:pt-[36px] px-[20px] md:px-[28px] xl:px-[40px] overflow-hidden">
-        <div ref={titleContentRef} className="will-change-transform">
+        <div ref={titleContentRef} className="will-change-transform relative flex items-start justify-between">
           <h2
             className="t-display text-fg whitespace-nowrap"
             style={{
@@ -106,6 +107,10 @@ export default function Services() {
               (5)
             </sup>
           </h2>
+          <HangingOrnament
+            color="pine"
+            className="hidden md:block w-[32px] h-[54px] -mt-[24px] mr-2 shrink-0"
+          />
         </div>
       </div>
 

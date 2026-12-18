@@ -7,6 +7,7 @@ import Nav from '@/components/layout/Nav';
 import FloatingFooter from '@/components/layout/FloatingFooter';
 import CalProvider from '@/components/providers/CalProvider';
 import PageTransition from '@/components/providers/PageTransition';
+import ChristmasSnow from '@/components/christmas/ChristmasSnow';
 
 const notoSansDevanagari = Noto_Sans_Devanagari({
   subsets: ['devanagari'],
@@ -148,6 +149,7 @@ export default function RootLayout({
       <body className="bg-bg text-fg antialiased overflow-x-clip min-[810px]:cursor-none min-h-screen">
         <SmoothScroll>
           <CalProvider />
+          <ChristmasSnow />
           <Cursor />
           <Nav />
           <div id="top" className="w-full flex justify-center bg-bg min-h-screen">

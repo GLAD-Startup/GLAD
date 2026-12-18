@@ -6,6 +6,7 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import PillButton from '@/components/ui/PillButton';
 import WordRail from '@/components/ui/WordRail';
 import SectionEyebrow from '@/components/ui/SectionEyebrow';
+import SnowCap from '@/components/christmas/SnowCap';
 
 export default function Intro() {
   const videoWrapperRef = useRef<HTMLDivElement>(null);
@@ -50,9 +51,11 @@ export default function Intro() {
         {/* Video Card — Positioned directly below GLD 1 eyebrow with inner scroll parallax */}
         <div
           ref={videoWrapperRef}
+          data-snow-collect
           className="w-full max-w-[500px] h-[500px] md:h-[640px] mx-auto xl:mx-0 xl:w-[min(440px,28vw)] xl:h-[806px] xl:absolute xl:left-[40px] xl:top-[48px] rounded-[12px] overflow-hidden z-20 bg-surface border border-line-solid shadow-2xl relative shrink-0"
           data-cursor="view"
         >
+          <SnowCap position="inside" seed={0} />
           <div
             ref={videoInnerRef}
             className="w-full h-[124%] -top-[12%] absolute left-0 will-change-transform"
