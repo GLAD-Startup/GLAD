@@ -127,7 +127,7 @@ export function ToastViewport({ inModal = false }: { inModal?: boolean }) {
       pointerEvents="box-none"
       style={[
         styles.viewport,
-        { top: inModal ? 14 : Math.max(insets.top, 12) + 8 },
+        { top: Math.max(insets.top, 12) + 8 },
       ]}
     >
       <Animated.View
