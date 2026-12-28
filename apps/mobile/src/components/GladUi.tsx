@@ -1090,6 +1090,7 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     paddingHorizontal: 20,
     gap: 12,
+    overflow: 'hidden',
   },
   sheetHandle: {
     width: 40,
@@ -1132,6 +1133,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: GladColors.fg,
     flex: 1,
+    minWidth: 0,
     textAlign: 'right',
   },
 });

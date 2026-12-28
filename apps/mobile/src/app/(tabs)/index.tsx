@@ -1,7 +1,12 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
+  ImageSourcePropType,
   Linking,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
+  Pressable,
   RefreshControl,
   StyleSheet,
   Text,
@@ -9,7 +14,13 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
-import Animated from 'react-native-reanimated';
+import Animated, {
+  Extrapolation,
+  interpolate,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useSharedValue,
+} from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import {
   AnimatedProgressBar,
@@ -28,7 +39,269 @@ import {
 } from '@/constants/gladTheme';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
-import { DashboardResponse, gladApi } from '@/lib/api';
+import {
+  DailyUpdateItem,
+  DashboardResponse,
+  gladApi,
+  TaskItem,
+} from '@/lib/api';
+
+interface FounderPortraitSpec {
+  source: ImageSourcePropType;
+  aspectRatio: number;
+  heightPct: `${number}%`;
+  right: number;
+  bottom: number;
+}
+
+const FOUNDER_PORTRAITS: Record<string, FounderPortraitSpec> = {
+  arjun: {
+    source: require('../../../assets/images/founders/arjun-cutout.png'),
+    aspectRatio: 376 / 491,
+    heightPct: '78%',
+    right: -10,
+    bottom: -2,
+  },
+  jatin: {
+    source: require('../../../assets/images/founders/jatin-cutout.png'),
+    aspectRatio: 422 / 678,
+    heightPct: '82%',
+    right: -6,
+    bottom: -2,
+  },
+  parth: {
+    source: require('../../../assets/images/founders/parth-cutout.png'),
+    aspectRatio: 646 / 684,
+    heightPct: '78%',
+    right: -16,
+    bottom: -3,
+  },
+  somesh: {
+    source: require('../../../assets/images/founders/somesh-cutout.png'),
+    aspectRatio: 498 / 557,
+    heightPct: '78%',
+    right: -14,
+    bottom: -3,
+  },
+};
+
+function getFounderPortrait(name: string, email: string): FounderPortraitSpec | null {
+  const key = (name.trim().split(/\s+/)[0] || '').toLowerCase();
+  if (key in FOUNDER_PORTRAITS) return FOUNDER_PORTRAITS[key];
+  const emailPrefix = email.trim().toLowerCase().split('@')[0] ?? '';
+  for (const founderKey of Object.keys(FOUNDER_PORTRAITS)) {
+    if (emailPrefix.includes(founderKey)) {
+      return FOUNDER_PORTRAITS[founderKey];
+    }
+  }
+  return null;
+}
+
+const TASK_NEXT_STATUS: Record<TaskItem['status'], TaskItem['status']> = {
+  todo: 'in_progress',
+  in_progress: 'in_review',
+  in_review: 'done',
+  done: 'todo',
+};
+
+function taskPriorityTone(p: TaskItem['priority']) {
+  if (p === 'urgent') return 'danger' as const;
+  if (p === 'high') return 'warning' as const;
+  if (p === 'medium') return 'primary' as const;
+  return 'neutral' as const;
+}
+
+function taskStatusTone(s: TaskItem['status']) {
+  if (s === 'done') return 'success' as const;
+  if (s === 'in_review') return 'violet' as const;
+  if (s === 'in_progress') return 'primary' as const;
+  return 'neutral' as const;
+}
+
+function DailyTasksStackSection({
+  updates,
+  tasks,
+  taskBadgeCount,
+  onOpenUpdates,
+  onOpenTasks,
+  onCycleTask,
+  delay = 95,
+}: {
+  updates: DailyUpdateItem[];
+  tasks: TaskItem[];
+  taskBadgeCount: number;
+  onOpenUpdates: () => void;
+  onOpenTasks: () => void;
+  onCycleTask?: (task: TaskItem) => void;
+  delay?: number;
+}) {
+  const [pageIndex, setPageIndex] = useState<0 | 1>(0);
+  const [pagerWidth, setPagerWidth] = useState(0);
+  const pagerRef = useRef<React.ComponentRef<typeof Animated.ScrollView> | null>(null);
+  const pagerWidthSv = useSharedValue(0);
+  const dotProgress = useSharedValue(0);
+
+  const onPagerScroll = useAnimatedScrollHandler({
+    onScroll: (event) => {
+      const w = pagerWidthSv.get();
+      if (w > 0) {
+        dotProgress.set(Math.max(0, Math.min(1, event.contentOffset.x / w)));
+      }
+    },
+  });
+
+  const dot0Style = useAnimatedStyle(() => ({
+    width: interpolate(dotProgress.get(), [0, 1], [18, 7], Extrapolation.CLAMP),
+    opacity: interpolate(dotProgress.get(), [0, 1], [1, 0.32], Extrapolation.CLAMP),
+  }));
+
+  const dot1Style = useAnimatedStyle(() => ({
+    width: interpolate(dotProgress.get(), [0, 1], [7, 18], Extrapolation.CLAMP),
+    opacity: interpolate(dotProgress.get(), [0, 1], [0.32, 1], Extrapolation.CLAMP),
+  }));
+
+  const handleMomentumEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (pagerWidth <= 0) return;
+    const nextIdx = Math.round(e.nativeEvent.contentOffset.x / pagerWidth) >= 1 ? 1 : 0;
+    setPageIndex(nextIdx);
+  };
+
+  const goToPage = (idx: 0 | 1) => {
+    setPageIndex(idx);
+    if (pagerWidth > 0) {
+      pagerRef.current?.scrollTo({ x: idx * pagerWidth, animated: true });
+    }
+  };
+
+  return (
+    <AnimatedSection delay={delay} style={styles.section}>
+      <View style={styles.sectionHeader}>
+        <Text style={styles.sectionTitle}>
+          {pageIndex === 0 ? 'Daily Updates' : `Tasks (${taskBadgeCount})`}
+        </Text>
+        <ScalePressable
+          onPress={pageIndex === 0 ? onOpenUpdates : onOpenTasks}
+          style={styles.stackHeaderLinkBtn}
+        >
+          <Text style={styles.linkText} numberOfLines={1}>
+            {pageIndex === 0 ? 'Standup log' : 'All tasks'}
+          </Text>
+        </ScalePressable>
+      </View>
+
+      <View
+        style={styles.pagerBleedWrap}
+        onLayout={(e) => {
+          const w = e.nativeEvent.layout.width;
+          if (w > 0 && w !== pagerWidth) {
+            setPagerWidth(w);
+            pagerWidthSv.set(w);
+          }
+        }}
+      >
+        <Animated.ScrollView
+          ref={pagerRef}
+          horizontal
+          pagingEnabled
+          nestedScrollEnabled
+          bounces={false}
+          showsHorizontalScrollIndicator={false}
+          scrollEventThrottle={16}
+          onScroll={onPagerScroll}
+          onMomentumScrollEnd={handleMomentumEnd}
+          decelerationRate="fast"
+        >
+          {/* Page 0: Daily Updates */}
+          <View style={[styles.pagerPage, pagerWidth > 0 ? { width: pagerWidth } : undefined]}>
+            {updates.length === 0 ? (
+              <ScalePressable onPress={onOpenUpdates} style={styles.card}>
+                <View style={styles.emptyRowCompact}>
+                  <Ionicons name="journal-outline" size={18} color={GladColors.fgMuted} />
+                  <Text style={styles.emptyText}>No daily standups logged yet.</Text>
+                </View>
+              </ScalePressable>
+            ) : (
+              updates.slice(0, 2).map((d) => (
+                <ScalePressable key={d.id} onPress={onOpenUpdates} style={styles.card}>
+                  <View style={styles.cardTop}>
+                    <Text style={styles.cardTitle} numberOfLines={1}>
+                      {d.author_name}
+                    </Text>
+                    <StatusPill
+                      label={d.mood.replace('_', ' ')}
+                      tone={
+                        d.mood === 'shipping'
+                          ? 'success'
+                          : d.mood === 'blocked'
+                          ? 'danger'
+                          : 'primary'
+                      }
+                    />
+                  </View>
+                  <Text style={styles.cardBody} numberOfLines={2}>
+                    {d.today_plan}
+                  </Text>
+                </ScalePressable>
+              ))
+            )}
+          </View>
+
+          {/* Page 1: Tasks */}
+          <View style={[styles.pagerPage, pagerWidth > 0 ? { width: pagerWidth } : undefined]}>
+            {tasks.length === 0 ? (
+              <ScalePressable onPress={onOpenTasks} style={styles.card}>
+                <View style={styles.emptyRowCompact}>
+                  <Ionicons name="checkbox-outline" size={18} color={GladColors.fgMuted} />
+                  <Text style={styles.emptyText}>No active tasks on the board.</Text>
+                </View>
+              </ScalePressable>
+            ) : (
+              tasks.slice(0, 2).map((t) => (
+                <ScalePressable key={t.id} onPress={onOpenTasks} style={styles.card}>
+                  <View style={styles.cardTop}>
+                    <StatusPill label={t.priority} tone={taskPriorityTone(t.priority)} />
+                    <ScalePressable
+                      onPress={onCycleTask ? () => onCycleTask(t) : undefined}
+                      disabled={!onCycleTask}
+                    >
+                      <StatusPill
+                        label={t.status.replace('_', ' ')}
+                        tone={taskStatusTone(t.status)}
+                      />
+                    </ScalePressable>
+                  </View>
+                  <Text style={styles.cardTitle} numberOfLines={2}>
+                    {t.title}
+                  </Text>
+                  <Text style={styles.cardMeta} numberOfLines={1}>
+                    {t.assignee_name} · {t.project_name ?? 'Studio Internal'}
+                  </Text>
+                </ScalePressable>
+              ))
+            )}
+          </View>
+        </Animated.ScrollView>
+      </View>
+
+      <View style={styles.pagerDotsRow}>
+        <Pressable
+          onPress={() => goToPage(0)}
+          hitSlop={10}
+          accessibilityLabel="Show Daily Updates"
+        >
+          <Animated.View style={[styles.pagerDot, dot0Style]} />
+        </Pressable>
+        <Pressable
+          onPress={() => goToPage(1)}
+          hitSlop={10}
+          accessibilityLabel="Show Tasks"
+        >
+          <Animated.View style={[styles.pagerDot, dot1Style]} />
+        </Pressable>
+      </View>
+    </AnimatedSection>
+  );
+}
 
 function formatSlaLabel(iso: string): string {
   const diffMs = new Date(iso).getTime() - Date.now();
@@ -81,9 +354,30 @@ export default function CockpitScreen() {
     }, [load])
   );
 
+  const handleCycleTask = async (task: TaskItem) => {
+    if (!token || user?.role !== 'founder') return;
+    const next = TASK_NEXT_STATUS[task.status];
+    try {
+      const res = await gladApi.updateTask(task.id, { status: next }, token);
+      setData((prev) => {
+        if (!prev || prev.role !== 'founder') return prev;
+        return {
+          ...prev,
+          recentTasks: (prev.recentTasks ?? []).map((t) =>
+            t.id === task.id ? res.task : t
+          ),
+        };
+      });
+      toast.success(`Task marked ${next.replace('_', ' ')}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to update task');
+    }
+  };
+
   if (!user) return null;
 
   const firstName = user.name.split(' ')[0];
+  const founderPortrait = getFounderPortrait(user.name, user.email);
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -149,16 +443,46 @@ export default function CockpitScreen() {
                 onPress={() => router.push('/(tabs)/leads')}
                 style={styles.lavenderHero}
               >
-                <View style={styles.bentoTopRow}>
-                  <StatusPill label="Inbound SLA" tone="dark" />
-                  <View style={styles.arrowBadgeDark}>
-                    <Ionicons name="arrow-up" size={15} color="#FFFFFF" style={{ transform: [{ rotate: '45deg' }] }} />
+                {founderPortrait ? (
+                  <View pointerEvents="none" style={styles.heroPortraitAnchor}>
+                    <Image
+                      source={founderPortrait.source}
+                      resizeMode="contain"
+                      style={[
+                        styles.heroPortraitCutout,
+                        {
+                          height: founderPortrait.heightPct,
+                          aspectRatio: founderPortrait.aspectRatio,
+                          transform: [
+                            { translateX: -founderPortrait.right },
+                            { translateY: -founderPortrait.bottom },
+                          ],
+                        },
+                      ]}
+                    />
                   </View>
+                ) : null}
+                <View style={styles.heroContentLayer}>
+                  <View style={styles.bentoTopRow}>
+                    <StatusPill label="Inbound SLA" tone="dark" />
+                    <View style={styles.arrowBadgeDark}>
+                      <Ionicons
+                        name="arrow-up"
+                        size={15}
+                        color="#FFFFFF"
+                        style={{ transform: [{ rotate: '45deg' }] }}
+                      />
+                    </View>
+                  </View>
+                  <Text style={styles.heroBigNum}>{data.metrics.newLeads}</Text>
+                  <Text style={styles.heroBigLabel}>
+                    {data.metrics.newLeads === 0
+                      ? 'Queue clear\n<24h SLA active'
+                      : data.metrics.newLeads === 1
+                      ? '1 inquiry needs\n<24h reply'
+                      : 'Leads waiting\n<24h reply'}
+                  </Text>
                 </View>
-                <Text style={styles.heroBigNum}>{data.metrics.newLeads}</Text>
-                <Text style={styles.heroBigLabel}>
-                  New leads awaiting &lt;24h founder triage
-                </Text>
               </ScalePressable>
 
               <View style={styles.bentoSideCol}>
@@ -251,43 +575,16 @@ export default function CockpitScreen() {
               </ScalePressable>
             </AnimatedSection>
 
-            {/* Daily Updates Preview */}
-            {data.recentDailyUpdates && data.recentDailyUpdates.length > 0 ? (
-              <AnimatedSection delay={95} style={styles.section}>
-                <View style={styles.sectionHeader}>
-                  <Text style={styles.sectionTitle}>Daily Updates</Text>
-                  <ScalePressable onPress={() => router.push('/daily-updates')}>
-                    <Text style={styles.linkText}>Standup log</Text>
-                  </ScalePressable>
-                </View>
-                {data.recentDailyUpdates.slice(0, 2).map((d) => (
-                  <ScalePressable
-                    key={d.id}
-                    onPress={() => router.push('/daily-updates')}
-                    style={styles.card}
-                  >
-                    <View style={styles.cardTop}>
-                      <Text style={styles.cardTitle} numberOfLines={1}>
-                        {d.author_name}
-                      </Text>
-                      <StatusPill
-                        label={d.mood.replace('_', ' ')}
-                        tone={
-                          d.mood === 'shipping'
-                            ? 'success'
-                            : d.mood === 'blocked'
-                            ? 'danger'
-                            : 'primary'
-                        }
-                      />
-                    </View>
-                    <Text style={styles.cardBody} numberOfLines={2}>
-                      {d.today_plan}
-                    </Text>
-                  </ScalePressable>
-                ))}
-              </AnimatedSection>
-            ) : null}
+            {/* Stacked Daily Updates & Tasks Widget */}
+            <DailyTasksStackSection
+              updates={data.recentDailyUpdates ?? []}
+              tasks={data.recentTasks ?? []}
+              taskBadgeCount={data.metrics.openTasks ?? (data.recentTasks ?? []).length}
+              onOpenUpdates={() => router.push('/daily-updates')}
+              onOpenTasks={() => router.push('/tasks')}
+              onCycleTask={(t) => void handleCycleTask(t)}
+              delay={95}
+            />
 
             {/* Inbound Lead SLA Queue */}
             <AnimatedSection delay={100} style={styles.section}>
@@ -474,7 +771,16 @@ export default function CockpitScreen() {
               )}
             </AnimatedSection>
 
-            <AnimatedSection delay={180} style={styles.section}>
+            <DailyTasksStackSection
+              updates={data.recentDailyUpdates ?? []}
+              tasks={data.tasks ?? []}
+              taskBadgeCount={(data.tasks ?? []).length}
+              onOpenUpdates={() => router.push('/daily-updates')}
+              onOpenTasks={() => router.push('/tasks')}
+              delay={180}
+            />
+
+            <AnimatedSection delay={210} style={styles.section}>
               <Text style={styles.sectionTitle}>Latest Studio Notes</Text>
               {data.recentUpdates.map((upd) => (
                 <View key={upd.id} style={styles.card}>
@@ -555,9 +861,27 @@ const styles = StyleSheet.create({
     backgroundColor: GladColors.lavender,
     borderRadius: GladRadii.lg,
     padding: 18,
-    justifyContent: 'space-between',
     minHeight: 196,
+    position: 'relative',
+    overflow: 'hidden',
     ...GladShadows.card,
+  },
+  heroPortraitAnchor: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: 'flex-end',
+    justifyContent: 'flex-end',
+  },
+  heroPortraitCutout: {
+    opacity: 0.74,
+  },
+  heroContentLayer: {
+    flex: 1,
+    justifyContent: 'space-between',
+    zIndex: 2,
   },
   bentoTopRow: {
     flexDirection: 'row',
@@ -580,10 +904,11 @@ const styles = StyleSheet.create({
     marginTop: 14,
   },
   heroBigLabel: {
-    fontFamily: GladFonts.medium,
+    fontFamily: GladFonts.semibold,
     fontSize: 12.5,
     lineHeight: 17,
-    color: 'rgba(6, 9, 20, 0.72)',
+    color: 'rgba(6, 9, 20, 0.82)',
+    maxWidth: '58%',
   },
   bentoSideCol: {
     flex: 1,
@@ -731,7 +1056,37 @@ const styles = StyleSheet.create({
     borderRadius: GladRadii.lg,
     padding: 16,
     gap: 7,
+    overflow: 'hidden',
     ...GladShadows.card,
+  },
+  stackHeaderLinkBtn: {
+    flexShrink: 0,
+  },
+  pagerBleedWrap: {
+    marginHorizontal: -4,
+  },
+  pagerPage: {
+    paddingHorizontal: 4,
+    paddingTop: 2,
+    paddingBottom: 6,
+    gap: 10,
+  },
+  pagerDotsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: -2,
+  },
+  pagerDot: {
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: GladColors.dark,
+  },
+  emptyRowCompact: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   clientHeroCard: {
     backgroundColor: GladColors.surface,

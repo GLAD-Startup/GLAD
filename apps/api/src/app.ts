@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { pool } from './db/pool.js';
 import {
   getGithubConfig,
+  getGithubRepoDetails,
   listCachedGithubRepos,
   syncGithubOrgRepos,
 } from './github.js';
@@ -97,6 +98,7 @@ export function buildApp(): FastifyInstance {
         urgentLeads,
         updates,
         recentDaily,
+        recentTasks,
       ] = await Promise.all([
         pool.query(`SELECT COUNT(*)::int AS cnt FROM projects`),
         pool.query(`SELECT COUNT(*)::int AS cnt FROM leads WHERE status = 'new'`),
@@ -125,6 +127,21 @@ export function buildApp(): FastifyInstance {
            ORDER BY d.update_date DESC, d.created_at DESC
            LIMIT 3`
         ),
+        pool.query(
+          `SELECT t.*, p.name AS project_name
+           FROM tasks t
+           LEFT JOIN projects p ON p.id = t.project_id
+           ORDER BY
+             CASE WHEN t.status = 'done' THEN 1 ELSE 0 END,
+             CASE t.priority
+               WHEN 'urgent' THEN 0
+               WHEN 'high' THEN 1
+               WHEN 'medium' THEN 2
+               ELSE 3
+             END,
+             t.created_at DESC
+           LIMIT 5`
+        ),
       ]);
 
       return {
@@ -140,6 +157,7 @@ export function buildApp(): FastifyInstance {
         urgentLeads: urgentLeads.rows,
         recentUpdates: updates.rows,
         recentDailyUpdates: recentDaily.rows,
+        recentTasks: recentTasks.rows,
       };
     }
 
@@ -1215,6 +1233,39 @@ export function buildApp(): FastifyInstance {
 
     const result = await syncGithubOrgRepos();
     return result;
+  });
+
+  app.get('/api/github/repos/:id/details', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+    if (session.role !== 'founder') {
+      return reply.status(403).send({ error: 'Founder access required' });
+    }
+
+    const { id } = req.params as { id: string };
+    const idCheck = z.string().uuid().safeParse(id);
+    if (!idCheck.success) {
+      return reply.status(400).send({ error: 'Invalid repository id' });
+    }
+
+    const query = z
+      .object({
+        branch: z.string().min(1).max(160).optional(),
+        page: z.coerce.number().int().min(1).max(50).optional(),
+      })
+      .safeParse(req.query);
+    if (!query.success) {
+      return reply.status(400).send({ error: 'Invalid query parameters' });
+    }
+
+    const details = await getGithubRepoDetails(idCheck.data, {
+      branch: query.data.branch,
+      page: query.data.page,
+    });
+    if (!details) {
+      return reply.status(404).send({ error: 'Repository not found' });
+    }
+    return details;
   });
 
   app.patch('/api/github/repos/:id/link', async (req, reply) => {

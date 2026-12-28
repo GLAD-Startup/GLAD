@@ -181,6 +181,101 @@ export interface GithubRepoItem {
   synced_at: string;
 }
 
+export interface GithubBranchInfo {
+  name: string;
+  protected: boolean;
+  commitSha: string;
+}
+
+export interface GithubCommitInfo {
+  sha: string;
+  shortSha: string;
+  title: string;
+  body: string;
+  authorName: string;
+  authorEmail: string;
+  authorLogin: string | null;
+  authorAvatarUrl: string | null;
+  authoredAt: string | null;
+  htmlUrl: string;
+}
+
+export interface GithubContributorInfo {
+  login: string;
+  avatarUrl: string | null;
+  contributions: number;
+  htmlUrl: string;
+}
+
+export interface GithubLanguageInfo {
+  name: string;
+  bytes: number;
+  percent: number;
+}
+
+export interface GithubPullInfo {
+  number: number;
+  title: string;
+  state: 'open' | 'merged' | 'closed';
+  authorLogin: string;
+  headBranch: string;
+  baseBranch: string;
+  createdAt: string;
+  updatedAt: string;
+  htmlUrl: string;
+}
+
+export interface GithubWorkflowRunInfo {
+  id: number;
+  name: string;
+  headBranch: string;
+  status: 'passing' | 'failing' | 'running' | 'unknown';
+  rawStatus: string;
+  conclusion: string | null;
+  actorLogin: string | null;
+  createdAt: string;
+  htmlUrl: string;
+}
+
+export interface GithubTagInfo {
+  name: string;
+  commitSha: string;
+}
+
+export interface GithubRepoMetadata {
+  visibility: string;
+  private: boolean;
+  archived: boolean;
+  stars: number;
+  forks: number;
+  watchers: number;
+  sizeKb: number;
+  openIssuesCount: number;
+  defaultBranch: string;
+  homepage: string | null;
+  license: string | null;
+  topics: string[];
+  createdAt: string | null;
+  updatedAt: string | null;
+  pushedAt: string | null;
+}
+
+export interface GithubRepoDetailsResponse {
+  repo: GithubRepoItem;
+  selectedBranch: string;
+  page: number;
+  hasMoreCommits: boolean;
+  warning: string | null;
+  metadata: GithubRepoMetadata;
+  branches: GithubBranchInfo[];
+  commits: GithubCommitInfo[];
+  contributors: GithubContributorInfo[];
+  languages: GithubLanguageInfo[];
+  pulls: GithubPullInfo[];
+  workflowRuns: GithubWorkflowRunInfo[];
+  tags: GithubTagInfo[];
+}
+
 export interface ProjectSummary {
   id: string;
   slug: string;
@@ -287,6 +382,7 @@ export interface FounderDashboardResponse {
   urgentLeads: LeadItem[];
   recentUpdates: PartnerUpdate[];
   recentDailyUpdates?: DailyUpdateItem[];
+  recentTasks?: TaskItem[];
 }
 
 export interface ClientDashboardResponse {
@@ -620,6 +716,21 @@ export const gladApi = {
       {},
       token
     ),
+  getGithubRepoDetails: (
+    repoId: string,
+    token: string,
+    options?: { branch?: string; page?: number }
+  ) => {
+    const qs = new URLSearchParams();
+    if (options?.branch) qs.set('branch', options.branch);
+    if (options?.page) qs.set('page', String(options.page));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<GithubRepoDetailsResponse>(
+      `/api/github/repos/${repoId}/details${suffix}`,
+      {},
+      token
+    );
+  },
   syncGithubRepos: (token: string) =>
     request<{
       org: string;

@@ -397,6 +397,7 @@ export default function LeadsScreen() {
 
         <ScrollView
           horizontal
+          style={styles.filterScroll}
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.filterRow}
         >
@@ -552,7 +553,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     ...GladShadows.card,
   },
-  filterRow: { gap: 8, paddingVertical: 2 },
+  filterScroll: { flexGrow: 0, flexShrink: 0 },
+  filterRow: { gap: 8, paddingVertical: 6, paddingHorizontal: 2 },
   filterChip: {
     paddingHorizontal: 16,
     paddingVertical: 9,

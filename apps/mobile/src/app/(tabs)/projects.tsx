@@ -189,6 +189,7 @@ export default function ProjectsScreen() {
 
         <ScrollView
           horizontal
+          style={styles.filterScroll}
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.filterRow}
         >
@@ -470,7 +471,8 @@ const styles = StyleSheet.create({
     paddingBottom: 120,
     gap: 14,
   },
-  filterRow: { gap: 8, paddingVertical: 2 },
+  filterScroll: { flexGrow: 0, flexShrink: 0 },
+  filterRow: { gap: 8, paddingVertical: 6, paddingHorizontal: 2 },
   filterChip: {
     paddingHorizontal: 16,
     paddingVertical: 9,
