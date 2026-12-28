@@ -10,6 +10,7 @@ import {
   RefreshControl,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -137,11 +138,28 @@ function DailyTasksStackSection({
   canEditTask?: (task: TaskItem) => boolean;
   delay?: number;
 }) {
+  const { width: windowWidth } = useWindowDimensions();
+  const initialPagerWidth = Math.max(
+    260,
+    Math.round(windowWidth - GladSpacing.lg * 2 + 8)
+  );
   const [pageIndex, setPageIndex] = useState<0 | 1>(0);
-  const [pagerWidth, setPagerWidth] = useState(0);
+  const [measuredWidth, setMeasuredWidth] = useState(0);
+  const [pageHeights, setPageHeights] = useState<{ p0: number; p1: number }>({
+    p0: 0,
+    p1: 0,
+  });
+  const pagerWidth = measuredWidth > 0 ? measuredWidth : initialPagerWidth;
+  const maxPageHeight = Math.max(pageHeights.p0, pageHeights.p1);
   const pagerRef = useRef<React.ComponentRef<typeof Animated.ScrollView> | null>(null);
-  const pagerWidthSv = useSharedValue(0);
+  const pagerWidthSv = useSharedValue(pagerWidth);
   const dotProgress = useSharedValue(0);
+
+  const reportPageHeight = useCallback((page: 'p0' | 'p1', rawHeight: number) => {
+    const h = Math.ceil(rawHeight);
+    if (h <= 0) return;
+    setPageHeights((prev) => (prev[page] === h ? prev : { ...prev, [page]: h }));
+  }, []);
 
   const onPagerScroll = useAnimatedScrollHandler({
     onScroll: (event) => {
@@ -193,10 +211,11 @@ function DailyTasksStackSection({
 
       <View
         style={styles.pagerBleedWrap}
+        collapsable={false}
         onLayout={(e) => {
           const w = Math.round(e.nativeEvent.layout.width);
-          if (w > 0 && w !== pagerWidth) {
-            setPagerWidth(w);
+          if (w > 0 && w !== measuredWidth) {
+            setMeasuredWidth(w);
             pagerWidthSv.set(w);
           }
         }}
@@ -212,9 +231,14 @@ function DailyTasksStackSection({
           onScroll={onPagerScroll}
           onMomentumScrollEnd={handleMomentumEnd}
           decelerationRate="fast"
+          style={maxPageHeight > 0 ? { height: maxPageHeight } : undefined}
+          contentContainerStyle={styles.pagerScrollContent}
         >
           {/* Page 0: Daily Updates */}
-          <View style={[styles.pagerPage, pagerWidth > 0 ? { width: pagerWidth } : undefined]}>
+          <View
+            style={[styles.pagerPage, { width: pagerWidth }]}
+            onLayout={(e) => reportPageHeight('p0', e.nativeEvent.layout.height)}
+          >
             {updates.length === 0 ? (
               <ScalePressable onPress={onOpenUpdates} style={styles.card}>
                 <View style={styles.emptyRowCompact}>
@@ -249,7 +273,10 @@ function DailyTasksStackSection({
           </View>
 
           {/* Page 1: Tasks */}
-          <View style={[styles.pagerPage, pagerWidth > 0 ? { width: pagerWidth } : undefined]}>
+          <View
+            style={[styles.pagerPage, { width: pagerWidth }]}
+            onLayout={(e) => reportPageHeight('p1', e.nativeEvent.layout.height)}
+          >
             {tasks.length === 0 ? (
               <ScalePressable onPress={onOpenTasks} style={styles.card}>
                 <View style={styles.emptyRowCompact}>
@@ -1077,6 +1104,9 @@ const styles = StyleSheet.create({
   pagerBleedWrap: {
     marginHorizontal: -4,
   },
+  pagerScrollContent: {
+    alignItems: 'flex-start',
+  },
   pagerPage: {
     paddingHorizontal: 4,
     paddingTop: 2,
@@ -1088,7 +1118,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    marginTop: -2,
+    paddingTop: 4,
+    paddingBottom: 6,
   },
   pagerDot: {
     height: 7,
