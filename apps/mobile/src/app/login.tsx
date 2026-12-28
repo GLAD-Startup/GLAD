@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Keyboard,
@@ -10,7 +10,18 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, { FadeIn } from 'react-native-reanimated';
+import Animated, {
+  Easing,
+  FadeIn,
+  FadeInDown,
+  interpolate,
+  interpolateColor,
+  LinearTransition,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+} from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import {
   BottomSheetModal,
@@ -118,6 +129,7 @@ export default function LoginScreen() {
   } = useKeyboardShift(18);
 
   const [email, setEmail] = useState('');
+  const [emailFocused, setEmailFocused] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [inlineError, setInlineError] = useState<string | null>(null);
   const [accountsSheetOpen, setAccountsSheetOpen] = useState(false);
@@ -125,7 +137,128 @@ export default function LoginScreen() {
   const [serverDraft, setServerDraft] = useState(apiBaseUrl);
   const [testingServer, setTestingServer] = useState(false);
 
-  const directory = accounts.length > 0 ? accounts : SEEDED_ACCOUNTS;
+  const directory = useMemo(
+    () => (accounts.length > 0 ? accounts : SEEDED_ACCOUNTS),
+    [accounts]
+  );
+  const matchedAccount = useMemo(() => {
+    const cleaned = email.trim().toLowerCase();
+    if (!cleaned) return null;
+    return directory.find((acc) => acc.email.toLowerCase() === cleaned) ?? null;
+  }, [directory, email]);
+  const emailLooksValid = useMemo(() => {
+    const cleaned = email.trim();
+    const atIdx = cleaned.indexOf('@');
+    return atIdx > 0 && cleaned.indexOf('.', atIdx) > atIdx + 1;
+  }, [email]);
+
+  const auraFloat = useSharedValue(0);
+  const auraCounter = useSharedValue(0);
+  const logoBreath = useSharedValue(0);
+  const inputFocusSv = useSharedValue(0);
+  const validEmailSv = useSharedValue(0);
+  const statusPulse = useSharedValue(0);
+
+  useEffect(() => {
+    auraFloat.set(
+      withRepeat(
+        withTiming(1, { duration: 4800, easing: Easing.inOut(Easing.sin) }),
+        -1,
+        true
+      )
+    );
+    auraCounter.set(
+      withRepeat(
+        withTiming(1, { duration: 6200, easing: Easing.inOut(Easing.sin) }),
+        -1,
+        true
+      )
+    );
+    logoBreath.set(
+      withRepeat(
+        withTiming(1, { duration: 3200, easing: Easing.inOut(Easing.sin) }),
+        -1,
+        true
+      )
+    );
+    statusPulse.set(
+      withRepeat(
+        withTiming(1, { duration: 1800, easing: Easing.inOut(Easing.sin) }),
+        -1,
+        true
+      )
+    );
+  }, [auraFloat, auraCounter, logoBreath, statusPulse]);
+
+  useEffect(() => {
+    inputFocusSv.set(
+      withTiming(emailFocused ? 1 : 0, {
+        duration: 200,
+        easing: Easing.out(Easing.cubic),
+      })
+    );
+  }, [emailFocused, inputFocusSv]);
+
+  useEffect(() => {
+    validEmailSv.set(
+      withTiming(emailLooksValid ? 1 : 0, {
+        duration: 220,
+        easing: Easing.out(Easing.cubic),
+      })
+    );
+  }, [emailLooksValid, validEmailSv]);
+
+  const glowPrimaryStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: interpolate(auraFloat.get(), [0, 1], [-12, 20]) },
+      { translateY: interpolate(auraFloat.get(), [0, 1], [-10, 18]) },
+      { scale: interpolate(auraFloat.get(), [0, 1], [0.96, 1.06]) },
+    ],
+  }));
+
+  const glowVioletStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: interpolate(auraCounter.get(), [0, 1], [14, -18]) },
+      { translateY: interpolate(auraCounter.get(), [0, 1], [-8, 16]) },
+      { scale: interpolate(auraCounter.get(), [0, 1], [1.04, 0.95]) },
+    ],
+  }));
+
+  const glowCyanStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(logoBreath.get(), [0, 1], [0.65, 1]),
+    transform: [
+      { scale: interpolate(logoBreath.get(), [0, 1], [0.95, 1.08]) },
+    ],
+  }));
+
+  const logoRingStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(logoBreath.get(), [0, 1], [0.45, 0.95]),
+    transform: [
+      { scale: interpolate(logoBreath.get(), [0, 1], [0.98, 1.07]) },
+    ],
+  }));
+
+  const inputShellAnimStyle = useAnimatedStyle(() => ({
+    backgroundColor: interpolateColor(
+      inputFocusSv.get(),
+      [0, 1],
+      [GladColors.bg, '#FFFFFF']
+    ),
+    borderColor: interpolateColor(
+      inputFocusSv.get(),
+      [0, 1],
+      [GladColors.lineSolid, GladColors.primary]
+    ),
+  }));
+
+  const ctaArrowStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: interpolate(validEmailSv.get(), [0, 1], [0, 4]) }],
+  }));
+
+  const statusDotAnimStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(statusPulse.get(), [0, 1], [0.55, 1]),
+    transform: [{ scale: interpolate(statusPulse.get(), [0, 1], [0.9, 1.18]) }],
+  }));
   const defaultLanUrl = getDefaultApiBaseUrl();
   const activeOverride = getApiBaseUrlOverride();
   const normalizedDraft = normalizeApiUrl(serverDraft);
@@ -182,43 +315,106 @@ export default function LoginScreen() {
 
   return (
     <View style={styles.root}>
-      {/* Ambient Atmospheric Blue/Violet Glows matching the GLAD logo */}
-      <View style={styles.glowPrimary} pointerEvents="none" />
-      <View style={styles.glowViolet} pointerEvents="none" />
-      <View style={styles.glowCyan} pointerEvents="none" />
+      {/* Dynamic Atmospheric Blue/Violet Glows matching the GLAD logo */}
+      <Animated.View style={[styles.glowPrimary, glowPrimaryStyle]} pointerEvents="none" />
+      <Animated.View style={[styles.glowViolet, glowVioletStyle]} pointerEvents="none" />
+      <Animated.View style={[styles.glowCyan, glowCyanStyle]} pointerEvents="none" />
 
       <SafeAreaView style={styles.safe}>
         <Pressable style={styles.flex} onPress={Keyboard.dismiss}>
           <View style={styles.content}>
             {/* Top Minimal Brand Lockup */}
             <Animated.View
-              entering={FadeIn.duration(220)}
+              entering={FadeInDown.duration(320).easing(Easing.out(Easing.cubic))}
               style={styles.topBrand}
             >
-              <BrandLogo size={56} />
+              <View style={styles.logoHaloWrap}>
+                <Animated.View style={[styles.logoHaloRing, logoRingStyle]} />
+                <BrandLogo size={56} />
+              </View>
               <Text style={styles.brandName}>GLAD Studio</Text>
             </Animated.View>
 
             {/* Center Minimal Auth Form */}
             <Animated.View
-              entering={FadeIn.delay(60).duration(240)}
+              entering={FadeInDown.delay(80).duration(340).easing(Easing.out(Easing.cubic))}
+              layout={LinearTransition.duration(220).easing(Easing.out(Easing.cubic))}
               style={[styles.centerBlock, mainShiftStyle]}
             >
-              <Text style={styles.headline}>Welcome back</Text>
+              <Text style={styles.headline}>
+                {matchedAccount
+                  ? `Hi, ${matchedAccount.name.split(' ')[0]}`
+                  : 'Welcome back'}
+              </Text>
               <Text style={styles.subheadline}>
-                Enter your studio or client email to open your workspace.
+                {matchedAccount
+                  ? `${matchedAccount.title} · ${matchedAccount.org_name}`
+                  : 'Enter your studio or client email to open your workspace.'}
               </Text>
 
+              {matchedAccount ? (
+                <Animated.View
+                  entering={FadeIn.duration(200)}
+                  style={styles.matchedPreviewPill}
+                >
+                  <View
+                    style={[
+                      styles.matchedAvatar,
+                      matchedAccount.role === 'founder'
+                        ? styles.avatarFounder
+                        : styles.avatarClient,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.matchedAvatarText,
+                        matchedAccount.role === 'founder'
+                          ? styles.avatarTextFounder
+                          : styles.avatarTextClient,
+                      ]}
+                    >
+                      {getInitials(matchedAccount.name)}
+                    </Text>
+                  </View>
+                  <Text style={styles.matchedPreviewText} numberOfLines={1}>
+                    {matchedAccount.name}
+                  </Text>
+                  <View
+                    style={[
+                      styles.roleTag,
+                      matchedAccount.role === 'founder'
+                        ? styles.roleTagDark
+                        : styles.roleTagBlue,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.roleTagText,
+                        matchedAccount.role === 'founder'
+                          ? styles.roleTagTextDark
+                          : styles.roleTagTextBlue,
+                      ]}
+                    >
+                      {matchedAccount.role === 'founder' ? 'Founder' : 'Client'}
+                    </Text>
+                  </View>
+                </Animated.View>
+              ) : null}
+
               <View ref={mainFormRef} collapsable={false} style={styles.formStack}>
-                <View style={styles.inputShell}>
+                <Animated.View style={[styles.inputShell, inputShellAnimStyle]}>
                   <Ionicons
                     name="mail-outline"
                     size={18}
-                    color={GladColors.fgMuted}
+                    color={emailFocused ? GladColors.primary : GladColors.fgMuted}
                   />
                   <TextInput
                     value={email}
-                    onFocus={() => registerMainFocus(mainFormRef.current)}
+                    onFocus={() => {
+                      setEmailFocused(true);
+                      registerMainFocus(mainFormRef.current);
+                    }}
+                    onBlur={() => setEmailFocused(false)}
                     onChangeText={(val) => {
                       setEmail(val);
                       if (inlineError) setInlineError(null);
@@ -244,7 +440,7 @@ export default function LoginScreen() {
                       />
                     </Pressable>
                   )}
-                </View>
+                </Animated.View>
 
                 <ScalePressable
                   onPress={() => {
@@ -258,8 +454,14 @@ export default function LoginScreen() {
                     <ActivityIndicator size="small" color="#FFFFFF" />
                   ) : (
                     <View style={styles.ctaInner}>
-                      <Text style={styles.ctaText}>Continue</Text>
-                      <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
+                      <Text style={styles.ctaText}>
+                        {matchedAccount
+                          ? `Continue as ${matchedAccount.name.split(' ')[0]}`
+                          : 'Continue'}
+                      </Text>
+                      <Animated.View style={ctaArrowStyle}>
+                        <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
+                      </Animated.View>
                     </View>
                   )}
                 </ScalePressable>
@@ -310,9 +512,10 @@ export default function LoginScreen() {
                 }}
                 style={styles.bottomPill}
               >
-                <View
+                <Animated.View
                   style={[
                     styles.statusDot,
+                    statusDotAnimStyle,
                     { backgroundColor: isConnected ? '#10B981' : '#F59E0B' },
                   ]}
                 />
@@ -622,6 +825,19 @@ const styles = StyleSheet.create({
     gap: 12,
     marginTop: 12,
   },
+  logoHaloWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  logoHaloRing: {
+    position: 'absolute',
+    width: 72,
+    height: 72,
+    borderRadius: 24,
+    backgroundColor: 'rgba(37, 99, 235, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(37, 99, 235, 0.14)',
+  },
   brandName: {
     fontFamily: GladFonts.semibold,
     fontSize: 16,
@@ -631,6 +847,38 @@ const styles = StyleSheet.create({
   centerBlock: {
     gap: 10,
     marginBottom: 24,
+  },
+  matchedPreviewPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'center',
+    gap: 8,
+    backgroundColor: GladColors.surface,
+    borderWidth: 1,
+    borderColor: GladColors.lineSolid,
+    borderRadius: GladRadii.pill,
+    paddingLeft: 6,
+    paddingRight: 10,
+    paddingVertical: 5,
+    marginBottom: 4,
+    maxWidth: '100%',
+  },
+  matchedAvatar: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  matchedAvatarText: {
+    fontFamily: GladFonts.bold,
+    fontSize: 10.5,
+  },
+  matchedPreviewText: {
+    fontFamily: GladFonts.semibold,
+    fontSize: 12.5,
+    color: GladColors.fg,
+    flexShrink: 1,
   },
   headline: {
     fontFamily: GladFonts.bold,

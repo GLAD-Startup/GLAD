@@ -16,6 +16,7 @@ import Animated from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import {
   AnimatedSection,
+  BottomEdgeFade,
   BottomSheetModal,
   BrandHeader,
   CardDetailsButton,
@@ -334,6 +335,7 @@ export default function GithubOrgScreen() {
           ))
         )}
         </Animated.ScrollView>
+        <BottomEdgeFade />
       </View>
 
       <BottomSheetModal

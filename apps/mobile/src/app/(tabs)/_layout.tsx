@@ -1,151 +1,244 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Tabs } from 'expo-router';
 import Animated, {
   Easing,
+  interpolate,
+  SharedValue,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
-import { GladColors, GladFonts } from '@/constants/gladTheme';
+import { BottomEdgeFade } from '@/components/GladUi';
+import { GladColors, GladFonts, GladRadii, GladShadows } from '@/constants/gladTheme';
 import { useAuth } from '@/context/AuthContext';
 
 type CustomTabBarProps = Parameters<NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>>[0];
 
-const TAB_ICONS: Record<string, { active: keyof typeof Ionicons.glyphMap; inactive: keyof typeof Ionicons.glyphMap }> = {
+const TAB_ICONS: Record<
+  string,
+  { active: keyof typeof Ionicons.glyphMap; inactive: keyof typeof Ionicons.glyphMap }
+> = {
   index: { active: 'grid', inactive: 'grid-outline' },
   projects: { active: 'layers', inactive: 'layers-outline' },
   leads: { active: 'flash', inactive: 'flash-outline' },
   studio: { active: 'pulse', inactive: 'pulse-outline' },
 };
 
-// Smooth 20-step vertical fade from transparent to GladColors.bg (#F4F6FB)
-const FADE_ALPHAS = [
-  0, 0.02, 0.05, 0.09, 0.14, 0.2, 0.27, 0.35, 0.44, 0.53,
-  0.62, 0.71, 0.79, 0.86, 0.91, 0.95, 0.97, 0.99, 1, 1,
-];
+const MENU_EASE = Easing.out(Easing.cubic);
+const CLOSE_EASE = Easing.in(Easing.cubic);
 
-const TAB_EASE = Easing.out(Easing.cubic);
-
-function FooterTabItem({
+function RollupNavItem({
   label,
   isFocused,
   iconSet,
+  index,
+  total,
+  openProgress,
   onPress,
 }: {
   label: string;
   isFocused: boolean;
   iconSet: { active: keyof typeof Ionicons.glyphMap; inactive: keyof typeof Ionicons.glyphMap };
+  index: number;
+  total: number;
+  openProgress: SharedValue<number>;
   onPress: () => void;
 }) {
   const pressScale = useSharedValue(1);
-  const focusProgress = useSharedValue(isFocused ? 1 : 0);
+  const reverseIdx = total - 1 - index;
 
-  useEffect(() => {
-    focusProgress.set(
-      withTiming(isFocused ? 1 : 0, { duration: 190, easing: TAB_EASE })
-    );
-  }, [isFocused, focusProgress]);
-
-  const containerAnimStyle = useAnimatedStyle(() => ({
-    transform: [
-      { scale: pressScale.get() * (0.96 + 0.04 * focusProgress.get()) },
-    ],
-  }));
-
-  const pillBgAnimStyle = useAnimatedStyle(() => ({
-    opacity: focusProgress.get(),
-  }));
+  const itemAnimStyle = useAnimatedStyle(() => {
+    const p = openProgress.get();
+    const start = reverseIdx * 0.08;
+    const localP = Math.max(0, Math.min(1, (p - start) / Math.max(0.2, 1 - start)));
+    return {
+      opacity: localP,
+      transform: [
+        { translateY: interpolate(localP, [0, 1], [18 + reverseIdx * 10, 0]) },
+        { scale: pressScale.get() * interpolate(localP, [0, 1], [0.92, 1]) },
+      ],
+    };
+  });
 
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={isFocused ? { selected: true } : {}}
-      onPress={onPress}
-      onPressIn={() => {
-        pressScale.set(withTiming(0.92, { duration: 90, easing: TAB_EASE }));
-      }}
-      onPressOut={() => {
-        pressScale.set(withTiming(1, { duration: 150, easing: TAB_EASE }));
-      }}
-      style={styles.tabSlot}
-    >
-      <Animated.View style={[styles.tabPill, containerAnimStyle]}>
-        <Animated.View style={[styles.tabPillBg, pillBgAnimStyle]} />
-        <Ionicons
-          name={isFocused ? iconSet.active : iconSet.inactive}
-          size={18}
-          color={isFocused ? GladColors.primary : GladColors.fgMuted}
-        />
-        <Text style={[styles.tabLabel, isFocused && styles.tabLabelActive]}>
+    <Animated.View style={itemAnimStyle}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={isFocused ? { selected: true } : {}}
+        onPress={onPress}
+        onPressIn={() => {
+          pressScale.set(withTiming(0.94, { duration: 90, easing: MENU_EASE }));
+        }}
+        onPressOut={() => {
+          pressScale.set(withTiming(1, { duration: 140, easing: MENU_EASE }));
+        }}
+        style={[
+          styles.menuPill,
+          isFocused ? styles.menuPillActive : styles.menuPillIdle,
+        ]}
+      >
+        <View
+          style={[
+            styles.menuIconWrap,
+            isFocused ? styles.menuIconWrapActive : styles.menuIconWrapIdle,
+          ]}
+        >
+          <Ionicons
+            name={isFocused ? iconSet.active : iconSet.inactive}
+            size={17}
+            color={isFocused ? '#FFFFFF' : GladColors.fg}
+          />
+        </View>
+        <Text style={[styles.menuLabel, isFocused && styles.menuLabelActive]}>
           {label}
         </Text>
-      </Animated.View>
-    </Pressable>
+      </Pressable>
+    </Animated.View>
   );
 }
 
-function DockedFadingTabBar({
+function FloatingRollupTabBar({
   state,
   descriptors,
   emitter,
   navigateToTab,
   insets,
 }: CustomTabBarProps) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [menuMounted, setMenuMounted] = useState(false);
+  const openProgress = useSharedValue(0);
+  const fabScale = useSharedValue(1);
+
+  if (isOpen && !menuMounted) {
+    setMenuMounted(true);
+  }
+
+  useEffect(() => {
+    if (isOpen) {
+      openProgress.set(0);
+      requestAnimationFrame(() => {
+        openProgress.set(withTiming(1, { duration: 220, easing: MENU_EASE }));
+      });
+      return;
+    }
+
+    if (!menuMounted) return;
+    openProgress.set(withTiming(0, { duration: 170, easing: CLOSE_EASE }));
+    const timer = setTimeout(() => setMenuMounted(false), 185);
+    return () => clearTimeout(timer);
+  }, [isOpen, menuMounted, openProgress]);
+
+  const scrimStyle = useAnimatedStyle(() => ({
+    opacity: openProgress.get(),
+  }));
+
+  const fabAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: fabScale.get() }],
+  }));
+
+  const fabIconClosedStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(openProgress.get(), [0, 0.5], [1, 0]),
+    transform: [{ rotate: `${interpolate(openProgress.get(), [0, 1], [0, 90])}deg` }],
+  }));
+
+  const fabIconOpenStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(openProgress.get(), [0.4, 1], [0, 1]),
+    transform: [{ rotate: `${interpolate(openProgress.get(), [0, 1], [-90, 0])}deg` }],
+  }));
+
+  const activeRoute = state.routes[state.index];
+  const activeIconSet = TAB_ICONS[activeRoute?.name ?? 'index'] ?? {
+    active: 'grid',
+    inactive: 'grid-outline',
+  };
+  const bottomOffset = Math.max(insets.bottom, 14) + 12;
+
   return (
-    <View pointerEvents="box-none" style={styles.barWrapper}>
-      {/* Fade-out gradient strip above footer */}
-      <View pointerEvents="none" style={styles.fadeStrip}>
-        {FADE_ALPHAS.map((alpha, idx) => (
-          <View
-            key={idx}
-            style={[
-              styles.fadeSlice,
-              { backgroundColor: `rgba(244, 246, 251, ${alpha})` },
-            ]}
+    <View
+      pointerEvents="box-none"
+      style={[styles.overlayRoot, menuMounted && styles.overlayFull]}
+    >
+      <BottomEdgeFade />
+
+      {menuMounted ? (
+        <Animated.View style={[styles.scrim, scrimStyle]}>
+          <Pressable
+            style={styles.scrimTap}
+            onPress={() => setIsOpen(false)}
+            accessibilityLabel="Close navigation menu"
           />
-        ))}
-      </View>
+        </Animated.View>
+      ) : null}
 
-      {/* Normal docked full-width footer navbar */}
-      <View
-        style={[
-          styles.barDocked,
-          { paddingBottom: Math.max(insets.bottom, 10) + 8 },
-        ]}
-      >
-        {state.routes.map((route, index) => {
-          const { options } = descriptors[route.key];
-          const label =
-            typeof options.title === 'string' ? options.title : route.name;
-          const isFocused = state.index === index;
-          const iconSet = TAB_ICONS[route.name] ?? {
-            active: 'ellipse',
-            inactive: 'ellipse-outline',
-          };
+      <View pointerEvents="box-none" style={[styles.fabAnchor, { bottom: bottomOffset }]}>
+        {menuMounted ? (
+          <View style={styles.rollupStack}>
+            {state.routes.map((route, index) => {
+              const { options } = descriptors[route.key];
+              const label =
+                typeof options.title === 'string' ? options.title : route.name;
+              const isFocused = state.index === index;
+              const iconSet = TAB_ICONS[route.name] ?? {
+                active: 'ellipse',
+                inactive: 'ellipse-outline',
+              };
 
-          const onPress = () => {
-            const event = emitter.emit({
-              type: 'tabPress',
-              target: route.key,
-              canPreventDefault: true,
-            });
-            if (!isFocused && !event.defaultPrevented) {
-              navigateToTab(route.key);
-            }
-          };
+              const onPress = () => {
+                setIsOpen(false);
+                const event = emitter.emit({
+                  type: 'tabPress',
+                  target: route.key,
+                  canPreventDefault: true,
+                });
+                if (!isFocused && !event.defaultPrevented) {
+                  navigateToTab(route.key);
+                }
+              };
 
-          return (
-            <FooterTabItem
-              key={route.key}
-              label={label}
-              isFocused={isFocused}
-              iconSet={iconSet}
-              onPress={onPress}
-            />
-          );
-        })}
+              return (
+                <RollupNavItem
+                  key={route.key}
+                  label={label}
+                  isFocused={isFocused}
+                  iconSet={iconSet}
+                  index={index}
+                  total={state.routes.length}
+                  openProgress={openProgress}
+                  onPress={onPress}
+                />
+              );
+            })}
+          </View>
+        ) : null}
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={isOpen ? 'Close navigation menu' : 'Open navigation menu'}
+          onPress={() => setIsOpen((v) => !v)}
+          onPressIn={() => {
+            fabScale.set(withTiming(0.92, { duration: 90, easing: MENU_EASE }));
+          }}
+          onPressOut={() => {
+            fabScale.set(withTiming(1, { duration: 150, easing: MENU_EASE }));
+          }}
+        >
+          <Animated.View
+            style={[
+              styles.fabButton,
+              isOpen ? styles.fabButtonOpen : styles.fabButtonClosed,
+              fabAnimStyle,
+            ]}
+          >
+            <Animated.View style={[styles.fabIconLayer, fabIconClosedStyle]}>
+              <Ionicons name={activeIconSet.active} size={22} color="#FFFFFF" />
+            </Animated.View>
+            <Animated.View style={[styles.fabIconLayer, fabIconOpenStyle]}>
+              <Ionicons name="close" size={24} color={GladColors.fg} />
+            </Animated.View>
+          </Animated.View>
+        </Pressable>
       </View>
     </View>
   );
@@ -157,7 +250,7 @@ export default function TabsLayout() {
 
   return (
     <Tabs
-      tabBar={(props) => <DockedFadingTabBar {...props} />}
+      tabBar={(props) => <FloatingRollupTabBar {...props} />}
       screenOptions={{
         headerShown: false,
         animation: 'shift',
@@ -175,58 +268,97 @@ export default function TabsLayout() {
 }
 
 const styles = StyleSheet.create({
-  barWrapper: {
+  overlayRoot: {
     position: 'absolute',
-    left: 0,
     right: 0,
     bottom: 0,
+    left: 0,
+    top: 0,
   },
-  fadeStrip: {
-    width: '100%',
-    height: 64,
+  overlayFull: {
+    zIndex: 50,
   },
-  fadeSlice: {
-    flex: 1,
-  },
-  barDocked: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    backgroundColor: GladColors.bg,
-    paddingHorizontal: 28,
-    paddingTop: 4,
-  },
-  tabSlot: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tabPill: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 3,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 20,
-    overflow: 'hidden',
-  },
-  tabPillBg: {
+  scrim: {
     position: 'absolute',
     top: 0,
     right: 0,
     bottom: 0,
     left: 0,
+    zIndex: 30,
+    backgroundColor: 'rgba(6, 9, 20, 0.34)',
+  },
+  scrimTap: {
+    flex: 1,
+  },
+  fabAnchor: {
+    position: 'absolute',
+    right: 20,
+    alignItems: 'flex-end',
+    gap: 12,
+    zIndex: 40,
+    elevation: 24,
+  },
+  rollupStack: {
+    alignItems: 'flex-end',
+    gap: 8,
+  },
+  menuPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingLeft: 8,
+    paddingRight: 16,
+    paddingVertical: 8,
+    borderRadius: GladRadii.pill,
+    ...GladShadows.floating,
+  },
+  menuPillIdle: {
+    backgroundColor: GladColors.surface,
+  },
+  menuPillActive: {
     backgroundColor: GladColors.primarySoft,
-    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
   },
-  tabLabel: {
-    fontFamily: GladFonts.medium,
-    fontSize: 10.5,
-    lineHeight: 13,
-    textAlign: 'center',
-    color: GladColors.fgMuted,
+  menuIconWrap: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  tabLabelActive: {
+  menuIconWrapIdle: {
+    backgroundColor: GladColors.surface2,
+  },
+  menuIconWrapActive: {
+    backgroundColor: GladColors.primary,
+  },
+  menuLabel: {
+    fontFamily: GladFonts.semibold,
+    fontSize: 13.5,
+    color: GladColors.fg,
+  },
+  menuLabelActive: {
     fontFamily: GladFonts.bold,
-    color: GladColors.primary,
+    color: GladColors.primaryInk,
+  },
+  fabButton: {
+    width: 56,
+    height: 56,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...GladShadows.floating,
+  },
+  fabButtonClosed: {
+    backgroundColor: GladColors.dark,
+  },
+  fabButtonOpen: {
+    backgroundColor: GladColors.surface,
+  },
+  fabIconLayer: {
+    position: 'absolute',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

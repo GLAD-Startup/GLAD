@@ -16,6 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 import {
   AnimatedProgressBar,
   AnimatedSection,
+  BottomEdgeFade,
   BrandHeader,
   KeyboardAwareScrollView,
   KeyboardField,
@@ -642,6 +643,7 @@ export default function ProjectDetailScreen() {
           </>
         ) : null}
         </KeyboardAwareScrollView>
+        <BottomEdgeFade />
       </View>
     </SafeAreaView>
   );

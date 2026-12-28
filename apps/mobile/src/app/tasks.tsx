@@ -16,6 +16,7 @@ import Animated from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import {
   AnimatedSection,
+  BottomEdgeFade,
   BottomSheetModal,
   BrandHeader,
   CardDetailsButton,
@@ -369,6 +370,7 @@ export default function TasksScreen() {
           ))
         )}
         </Animated.ScrollView>
+        <BottomEdgeFade />
       </View>
 
       {/* New / Edit Task Bottom Sheet */}

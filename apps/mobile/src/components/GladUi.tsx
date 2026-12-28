@@ -16,6 +16,7 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
   AnimatedStyle,
   Easing,
@@ -864,6 +865,42 @@ export function DetailRow({
   );
 }
 
+const BOTTOM_FADE_ALPHAS = [
+  0, 0.02, 0.05, 0.09, 0.14, 0.2, 0.27, 0.35, 0.44, 0.53,
+  0.62, 0.71, 0.79, 0.86, 0.91, 0.95, 0.97, 0.99, 1, 1,
+];
+
+export function BottomEdgeFade({
+  fadeHeight = 72,
+  colorRgb = '244, 246, 251',
+}: {
+  fadeHeight?: number;
+  colorRgb?: string;
+}) {
+  const insets = useSafeAreaInsets();
+  return (
+    <View pointerEvents="none" style={styles.bottomEdgeFadeRoot}>
+      <View style={{ height: fadeHeight }}>
+        {BOTTOM_FADE_ALPHAS.map((alpha, idx) => (
+          <View
+            key={idx}
+            style={{
+              flex: 1,
+              backgroundColor: `rgba(${colorRgb}, ${alpha})`,
+            }}
+          />
+        ))}
+      </View>
+      <View
+        style={{
+          height: Math.max(insets.bottom, 6),
+          backgroundColor: `rgb(${colorRgb})`,
+        }}
+      />
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   headerWrap: {
     paddingTop: 4,
@@ -1135,5 +1172,12 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     textAlign: 'right',
+  },
+  bottomEdgeFadeRoot: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 1,
   },
 });
