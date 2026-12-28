@@ -280,6 +280,46 @@ test('founder can manage users, projects, tasks, daily updates, and client visib
   assert.equal(dailyCreate.statusCode, 201);
   createdDailyId = dailyCreate.json().update.id;
 
+  const dailyEdit = await app.inject({
+    method: 'PATCH',
+    url: `/api/daily-updates/${createdDailyId}`,
+    headers: { authorization: `Bearer ${founderToken}` },
+    payload: { todayPlan: 'Shipping task & update editing.', mood: 'on_track' },
+  });
+  assert.equal(dailyEdit.statusCode, 200);
+  assert.equal(dailyEdit.json().update.today_plan, 'Shipping task & update editing.');
+
+  // Another founder cannot edit or delete someone else's created task or update
+  const arjunRes = await app.inject({
+    method: 'POST',
+    url: '/api/auth/session',
+    payload: { email: 'arjun@gladstudio.net' },
+  });
+  const arjunToken = arjunRes.json().token;
+
+  const otherTaskEdit = await app.inject({
+    method: 'PATCH',
+    url: `/api/tasks/${createdTaskId}`,
+    headers: { authorization: `Bearer ${arjunToken}` },
+    payload: { title: 'Unauthorized rename' },
+  });
+  assert.equal(otherTaskEdit.statusCode, 403);
+
+  const otherTaskStatus = await app.inject({
+    method: 'PATCH',
+    url: `/api/tasks/${createdTaskId}`,
+    headers: { authorization: `Bearer ${arjunToken}` },
+    payload: { status: 'todo' },
+  });
+  assert.equal(otherTaskStatus.statusCode, 403);
+
+  const otherDailyDel = await app.inject({
+    method: 'DELETE',
+    url: `/api/daily-updates/${createdDailyId}`,
+    headers: { authorization: `Bearer ${arjunToken}` },
+  });
+  assert.equal(otherDailyDel.statusCode, 403);
+
   const clientDaily = await app.inject({
     method: 'GET',
     url: '/api/daily-updates',

@@ -51,6 +51,9 @@ export default function DailyUpdatesScreen() {
   const [refreshing, setRefreshing] = useState(false);
 
   const [composerOpen, setComposerOpen] = useState(false);
+  const [editingUpdate, setEditingUpdate] = useState<DailyUpdateItem | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [yesterdaySummary, setYesterdaySummary] = useState('');
   const [todayPlan, setTodayPlan] = useState('');
   const [blockers, setBlockers] = useState('');
@@ -58,6 +61,40 @@ export default function DailyUpdatesScreen() {
   const [projectId, setProjectId] = useState<string | null>(null);
   const [clientVisible, setClientVisible] = useState(true);
   const [saving, setSaving] = useState(false);
+
+  const isOwnUpdate = useCallback(
+    (upd: DailyUpdateItem) =>
+      isFounder &&
+      (upd.author_id
+        ? upd.author_id === user?.id
+        : upd.author_name.trim().toLowerCase() ===
+          (user?.name ?? '').trim().toLowerCase()),
+    [isFounder, user?.id, user?.name]
+  );
+
+  const openCreateUpdateSheet = () => {
+    setEditingUpdate(null);
+    setYesterdaySummary('');
+    setTodayPlan('');
+    setBlockers('');
+    setMood('shipping');
+    setProjectId(null);
+    setClientVisible(true);
+    setComposerOpen(true);
+  };
+
+  const openEditUpdateSheet = (upd: DailyUpdateItem) => {
+    setSelectedUpdate(null);
+    setConfirmDelete(false);
+    setEditingUpdate(upd);
+    setYesterdaySummary(upd.yesterday_summary ?? '');
+    setTodayPlan(upd.today_plan);
+    setBlockers(upd.blockers ?? '');
+    setMood(upd.mood);
+    setProjectId(upd.project_id);
+    setClientVisible(upd.client_visible);
+    setComposerOpen(true);
+  };
 
   const formRef = useRef<React.ComponentRef<typeof View> | null>(null);
   const { animatedShiftStyle, registerFocusedView } = useKeyboardShift(18);
@@ -101,27 +138,70 @@ export default function DailyUpdatesScreen() {
     }
     setSaving(true);
     try {
-      const res = await gladApi.createDailyUpdate(
-        {
-          projectId,
-          yesterdaySummary: yesterdaySummary.trim(),
-          todayPlan: todayPlan.trim(),
-          blockers: blockers.trim(),
-          mood,
-          clientVisible,
-        },
-        token
-      );
-      setUpdates((prev) => [res.update, ...prev]);
-      setYesterdaySummary('');
-      setTodayPlan('');
-      setBlockers('');
-      setComposerOpen(false);
-      toast.success('Standup posted');
+      if (editingUpdate) {
+        const res = await gladApi.updateDailyUpdate(
+          editingUpdate.id,
+          {
+            projectId,
+            yesterdaySummary: yesterdaySummary.trim(),
+            todayPlan: todayPlan.trim(),
+            blockers: blockers.trim(),
+            mood,
+            clientVisible,
+          },
+          token
+        );
+        setUpdates((prev) =>
+          prev.map((u) => (u.id === editingUpdate.id ? res.update : u))
+        );
+        setEditingUpdate(null);
+        setComposerOpen(false);
+        toast.success('Standup updated');
+      } else {
+        const res = await gladApi.createDailyUpdate(
+          {
+            projectId,
+            yesterdaySummary: yesterdaySummary.trim(),
+            todayPlan: todayPlan.trim(),
+            blockers: blockers.trim(),
+            mood,
+            clientVisible,
+          },
+          token
+        );
+        setUpdates((prev) => [res.update, ...prev]);
+        setYesterdaySummary('');
+        setTodayPlan('');
+        setBlockers('');
+        setComposerOpen(false);
+        toast.success('Standup posted');
+      }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to post daily update');
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : editingUpdate
+          ? 'Unable to update daily update'
+          : 'Unable to post daily update'
+      );
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDeleteUpdate = async (upd: DailyUpdateItem) => {
+    if (!token || !isOwnUpdate(upd)) return;
+    setDeleting(true);
+    try {
+      await gladApi.deleteDailyUpdate(upd.id, token);
+      setUpdates((prev) => prev.filter((u) => u.id !== upd.id));
+      setSelectedUpdate(null);
+      setConfirmDelete(false);
+      toast.success('Standup deleted');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to delete update');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -152,7 +232,7 @@ export default function DailyUpdatesScreen() {
             isFounder
               ? {
                   icon: 'add',
-                  onPress: () => setComposerOpen(true),
+                  onPress: openCreateUpdateSheet,
                   variant: 'primary',
                   accessibilityLabel: 'Post daily update',
                 }
@@ -236,7 +316,12 @@ export default function DailyUpdatesScreen() {
                     </View>
                     {u.blockers ? <StatusPill label="Blocker" tone="danger" /> : null}
                   </View>
-                  <CardDetailsButton onPress={() => setSelectedUpdate(u)} />
+                  <CardDetailsButton
+                    onPress={() => {
+                      setConfirmDelete(false);
+                      setSelectedUpdate(u);
+                    }}
+                  />
                 </View>
               </AnimatedSection>
             );
@@ -247,13 +332,24 @@ export default function DailyUpdatesScreen() {
 
       <BottomSheetModal
         visible={composerOpen}
-        onClose={() => setComposerOpen(false)}
+        onClose={() => {
+          setComposerOpen(false);
+          setEditingUpdate(null);
+        }}
         paddingBottom={Math.max(insets.bottom, 24) + 12}
         shiftStyle={animatedShiftStyle}
       >
         <View style={styles.rowBetween}>
-              <Text style={styles.sheetTitle}>Post Daily Update</Text>
-              <Pressable onPress={() => setComposerOpen(false)} style={styles.closeBtn}>
+              <Text style={styles.sheetTitle}>
+                {editingUpdate ? 'Edit Daily Update' : 'Post Daily Update'}
+              </Text>
+              <Pressable
+                onPress={() => {
+                  setComposerOpen(false);
+                  setEditingUpdate(null);
+                }}
+                style={styles.closeBtn}
+              >
                 <Ionicons name="close" size={20} color={GladColors.fg} />
               </Pressable>
             </View>
@@ -368,7 +464,9 @@ export default function DailyUpdatesScreen() {
                   {saving ? (
                     <ActivityIndicator size="small" color="#FFFFFF" />
                   ) : (
-                    <Text style={styles.saveBtnText}>Publish Standup</Text>
+                    <Text style={styles.saveBtnText}>
+                      {editingUpdate ? 'Save Changes' : 'Publish Standup'}
+                    </Text>
                   )}
                 </ScalePressable>
               </View>
@@ -377,7 +475,10 @@ export default function DailyUpdatesScreen() {
 
       <BottomSheetModal
         visible={selectedUpdate !== null}
-        onClose={() => setSelectedUpdate(null)}
+        onClose={() => {
+          setSelectedUpdate(null);
+          setConfirmDelete(false);
+        }}
         paddingBottom={Math.max(insets.bottom, 24) + 12}
       >
         {selectedUpdate ? (
@@ -430,6 +531,60 @@ export default function DailyUpdatesScreen() {
                     <Text style={styles.blockerLabel}>BLOCKER</Text>
                   </View>
                   <Text style={styles.blockerBody}>{selectedUpdate.blockers}</Text>
+                </View>
+              ) : null}
+
+              {isOwnUpdate(selectedUpdate) ? (
+                <View style={styles.ownerActionsWrap}>
+                  {confirmDelete ? (
+                    <View style={styles.confirmDeleteRow}>
+                      <ScalePressable
+                        onPress={() => setConfirmDelete(false)}
+                        disabled={deleting}
+                        style={styles.cancelDeleteBtn}
+                      >
+                        <Text style={styles.cancelDeleteText}>Cancel</Text>
+                      </ScalePressable>
+                      <ScalePressable
+                        onPress={() => void handleDeleteUpdate(selectedUpdate)}
+                        disabled={deleting}
+                        style={styles.confirmDeleteBtn}
+                      >
+                        {deleting ? (
+                          <ActivityIndicator size="small" color="#FFFFFF" />
+                        ) : (
+                          <>
+                            <Ionicons name="trash-outline" size={15} color="#FFFFFF" />
+                            <Text style={styles.confirmDeleteText}>Confirm Delete</Text>
+                          </>
+                        )}
+                      </ScalePressable>
+                    </View>
+                  ) : (
+                    <View style={styles.ownerButtonsRow}>
+                      <ScalePressable
+                        onPress={() => openEditUpdateSheet(selectedUpdate)}
+                        style={styles.editBtn}
+                      >
+                        <Ionicons name="create-outline" size={15} color={GladColors.primary} />
+                        <Text style={styles.editBtnText}>Edit Update</Text>
+                      </ScalePressable>
+                      <ScalePressable
+                        onPress={() => setConfirmDelete(true)}
+                        style={styles.deleteBtn}
+                      >
+                        <Ionicons name="trash-outline" size={15} color={GladColors.danger} />
+                        <Text style={styles.deleteBtnText}>Delete</Text>
+                      </ScalePressable>
+                    </View>
+                  )}
+                </View>
+              ) : isFounder ? (
+                <View style={styles.readOnlyNote}>
+                  <Ionicons name="lock-closed-outline" size={14} color={GladColors.fgMuted} />
+                  <Text style={styles.readOnlyText}>
+                    Posted by {selectedUpdate.author_name} · View only
+                  </Text>
                 </View>
               ) : null}
             </ScrollView>
@@ -670,5 +825,92 @@ const styles = StyleSheet.create({
     borderRadius: GladRadii.lg,
     paddingHorizontal: 14,
     paddingVertical: 4,
+  },
+  ownerActionsWrap: {
+    marginTop: 4,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: GladColors.line,
+  },
+  ownerButtonsRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  editBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: GladColors.primarySoft,
+    borderRadius: GladRadii.pill,
+    paddingVertical: 12,
+  },
+  editBtnText: {
+    fontFamily: GladFonts.bold,
+    fontSize: 13.5,
+    color: GladColors.primary,
+  },
+  deleteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: GladColors.dangerSoft,
+    borderRadius: GladRadii.pill,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+  },
+  deleteBtnText: {
+    fontFamily: GladFonts.bold,
+    fontSize: 13.5,
+    color: GladColors.danger,
+  },
+  confirmDeleteRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  cancelDeleteBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: GladColors.surface,
+    borderRadius: GladRadii.pill,
+    paddingVertical: 12,
+  },
+  cancelDeleteText: {
+    fontFamily: GladFonts.semibold,
+    fontSize: 13.5,
+    color: GladColors.fg,
+  },
+  confirmDeleteBtn: {
+    flex: 1.4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: GladColors.danger,
+    borderRadius: GladRadii.pill,
+    paddingVertical: 12,
+  },
+  confirmDeleteText: {
+    fontFamily: GladFonts.bold,
+    fontSize: 13.5,
+    color: '#FFFFFF',
+  },
+  readOnlyNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: GladRadii.lg,
+    backgroundColor: GladColors.surface,
+  },
+  readOnlyText: {
+    fontFamily: GladFonts.medium,
+    fontSize: 12.5,
+    color: GladColors.fgMuted,
   },
 });

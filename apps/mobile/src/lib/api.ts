@@ -704,6 +704,23 @@ export const gladApi = {
       { method: 'POST', body: JSON.stringify(payload) },
       token
     ),
+  updateDailyUpdate: (
+    updateId: string,
+    payload: {
+      projectId?: string | null;
+      yesterdaySummary?: string;
+      todayPlan?: string;
+      blockers?: string;
+      mood?: DailyUpdateItem['mood'];
+      clientVisible?: boolean;
+    },
+    token: string
+  ) =>
+    request<{ update: DailyUpdateItem }>(
+      `/api/daily-updates/${updateId}`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+      token
+    ),
   deleteDailyUpdate: (updateId: string, token: string) =>
     request<{ deleted: boolean; id: string }>(
       `/api/daily-updates/${updateId}`,

@@ -68,6 +68,9 @@ export default function TasksScreen() {
   const [refreshing, setRefreshing] = useState(false);
 
   const [composerOpen, setComposerOpen] = useState(false);
+  const [editingTask, setEditingTask] = useState<TaskItem | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [priority, setPriority] = useState<TaskItem['priority']>('medium');
@@ -75,6 +78,39 @@ export default function TasksScreen() {
   const [assigneeId, setAssigneeId] = useState<string | null>(null);
   const [clientVisible, setClientVisible] = useState(true);
   const [saving, setSaving] = useState(false);
+
+  const isOwnTask = useCallback(
+    (task: TaskItem) =>
+      isFounder &&
+      Boolean(task.created_by_name) &&
+      task.created_by_name.trim().toLowerCase() ===
+        (user?.name ?? '').trim().toLowerCase(),
+    [isFounder, user?.name]
+  );
+
+  const openCreateTaskSheet = () => {
+    setEditingTask(null);
+    setTitle('');
+    setDescription('');
+    setPriority('medium');
+    setProjectId(null);
+    setAssigneeId(null);
+    setClientVisible(true);
+    setComposerOpen(true);
+  };
+
+  const openEditTaskSheet = (task: TaskItem) => {
+    setSelectedTask(null);
+    setConfirmDelete(false);
+    setEditingTask(task);
+    setTitle(task.title);
+    setDescription(task.description ?? '');
+    setPriority(task.priority);
+    setProjectId(task.project_id);
+    setAssigneeId(task.assignee_id);
+    setClientVisible(task.client_visible);
+    setComposerOpen(true);
+  };
 
   const formRef = useRef<React.ComponentRef<typeof View> | null>(null);
   const { animatedShiftStyle, registerFocusedView } = useKeyboardShift(18);
@@ -118,7 +154,7 @@ export default function TasksScreen() {
   }, [tasks, filter]);
 
   const handleSetStatus = async (task: TaskItem, next: TaskItem['status']) => {
-    if (!token || !isFounder || task.status === next) return;
+    if (!token || !isOwnTask(task) || task.status === next) return;
     try {
       const res = await gladApi.updateTask(task.id, { status: next }, token);
       setTasks((prev) => prev.map((t) => (t.id === task.id ? res.task : t)));
@@ -133,7 +169,7 @@ export default function TasksScreen() {
     await handleSetStatus(task, NEXT_STATUS[task.status]);
   };
 
-  const handleCreateTask = async () => {
+  const handleSaveTask = async () => {
     if (!token || !isFounder) return;
     if (title.trim().length < 2) {
       toast.error('Missing title', 'Enter a task title.');
@@ -141,26 +177,69 @@ export default function TasksScreen() {
     }
     setSaving(true);
     try {
-      const res = await gladApi.createTask(
-        {
-          title: title.trim(),
-          description: description.trim(),
-          priority,
-          projectId,
-          assigneeId,
-          clientVisible,
-        },
-        token
-      );
-      setTasks((prev) => [res.task, ...prev]);
-      setTitle('');
-      setDescription('');
-      setComposerOpen(false);
-      toast.success('Task created');
+      if (editingTask) {
+        const res = await gladApi.updateTask(
+          editingTask.id,
+          {
+            title: title.trim(),
+            description: description.trim(),
+            priority,
+            projectId,
+            assigneeId,
+            clientVisible,
+          },
+          token
+        );
+        setTasks((prev) =>
+          prev.map((t) => (t.id === editingTask.id ? res.task : t))
+        );
+        setEditingTask(null);
+        setComposerOpen(false);
+        toast.success('Task updated');
+      } else {
+        const res = await gladApi.createTask(
+          {
+            title: title.trim(),
+            description: description.trim(),
+            priority,
+            projectId,
+            assigneeId,
+            clientVisible,
+          },
+          token
+        );
+        setTasks((prev) => [res.task, ...prev]);
+        setTitle('');
+        setDescription('');
+        setComposerOpen(false);
+        toast.success('Task created');
+      }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to create task');
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : editingTask
+          ? 'Unable to update task'
+          : 'Unable to create task'
+      );
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDeleteTask = async (task: TaskItem) => {
+    if (!token || !isOwnTask(task)) return;
+    setDeleting(true);
+    try {
+      await gladApi.deleteTask(task.id, token);
+      setTasks((prev) => prev.filter((t) => t.id !== task.id));
+      setSelectedTask(null);
+      setConfirmDelete(false);
+      toast.success('Task deleted');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to delete task');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -195,7 +274,7 @@ export default function TasksScreen() {
             isFounder
               ? {
                   icon: 'add',
-                  onPress: () => setComposerOpen(true),
+                  onPress: openCreateTaskSheet,
                   variant: 'primary',
                   accessibilityLabel: 'New task',
                 }
@@ -261,7 +340,7 @@ export default function TasksScreen() {
                 <StatusPill label={task.priority} tone={priorityTone(task.priority)} />
                 <ScalePressable
                   onPress={() => void handleCycleStatus(task)}
-                  disabled={!isFounder}
+                  disabled={!isOwnTask(task)}
                 >
                   <StatusPill
                     label={task.status.replace('_', ' ')}
@@ -279,7 +358,12 @@ export default function TasksScreen() {
                   {task.assignee_name}
                   {task.project_name ? ` · ${task.project_name}` : ' · Studio Internal'}
                 </Text>
-                <CardDetailsButton onPress={() => setSelectedTask(task)} />
+                <CardDetailsButton
+                  onPress={() => {
+                    setConfirmDelete(false);
+                    setSelectedTask(task);
+                  }}
+                />
               </View>
             </AnimatedSection>
           ))
@@ -287,16 +371,27 @@ export default function TasksScreen() {
         </Animated.ScrollView>
       </View>
 
-      {/* New Task Bottom Sheet */}
+      {/* New / Edit Task Bottom Sheet */}
       <BottomSheetModal
         visible={composerOpen}
-        onClose={() => setComposerOpen(false)}
+        onClose={() => {
+          setComposerOpen(false);
+          setEditingTask(null);
+        }}
         paddingBottom={Math.max(insets.bottom, 24) + 12}
         shiftStyle={animatedShiftStyle}
       >
         <View style={styles.rowBetween}>
-              <Text style={styles.sheetTitle}>New Task</Text>
-              <Pressable onPress={() => setComposerOpen(false)} style={styles.closeBtn}>
+              <Text style={styles.sheetTitle}>
+                {editingTask ? 'Edit Task' : 'New Task'}
+              </Text>
+              <Pressable
+                onPress={() => {
+                  setComposerOpen(false);
+                  setEditingTask(null);
+                }}
+                style={styles.closeBtn}
+              >
                 <Ionicons name="close" size={20} color={GladColors.fg} />
               </Pressable>
             </View>
@@ -427,7 +522,7 @@ export default function TasksScreen() {
                 <ScalePressable
                   onPress={() => {
                     Keyboard.dismiss();
-                    void handleCreateTask();
+                    void handleSaveTask();
                   }}
                   disabled={saving}
                   style={styles.saveBtn}
@@ -435,7 +530,9 @@ export default function TasksScreen() {
                   {saving ? (
                     <ActivityIndicator size="small" color="#FFFFFF" />
                   ) : (
-                    <Text style={styles.saveBtnText}>Create Task</Text>
+                    <Text style={styles.saveBtnText}>
+                      {editingTask ? 'Save Changes' : 'Create Task'}
+                    </Text>
                   )}
                 </ScalePressable>
               </View>
@@ -444,7 +541,10 @@ export default function TasksScreen() {
 
       <BottomSheetModal
         visible={selectedTask !== null}
-        onClose={() => setSelectedTask(null)}
+        onClose={() => {
+          setSelectedTask(null);
+          setConfirmDelete(false);
+        }}
         paddingBottom={Math.max(insets.bottom, 24) + 12}
       >
         {selectedTask ? (
@@ -484,6 +584,10 @@ export default function TasksScreen() {
               <View style={styles.detailCardBox}>
                 <DetailRow label="Assignee" value={selectedTask.assignee_name} />
                 <DetailRow
+                  label="Created by"
+                  value={selectedTask.created_by_name || 'Studio'}
+                />
+                <DetailRow
                   label="Project"
                   value={selectedTask.project_name ?? 'Studio Internal'}
                 />
@@ -493,7 +597,7 @@ export default function TasksScreen() {
                 />
               </View>
 
-              {isFounder ? (
+              {isOwnTask(selectedTask) ? (
                 <>
                   <Text style={styles.fieldLabel}>Update Status</Text>
                   <View style={styles.chipWrap}>
@@ -517,7 +621,59 @@ export default function TasksScreen() {
                       </ScalePressable>
                     ))}
                   </View>
+
+                  <View style={styles.ownerActionsWrap}>
+                    {confirmDelete ? (
+                      <View style={styles.confirmDeleteRow}>
+                        <ScalePressable
+                          onPress={() => setConfirmDelete(false)}
+                          disabled={deleting}
+                          style={styles.cancelDeleteBtn}
+                        >
+                          <Text style={styles.cancelDeleteText}>Cancel</Text>
+                        </ScalePressable>
+                        <ScalePressable
+                          onPress={() => void handleDeleteTask(selectedTask)}
+                          disabled={deleting}
+                          style={styles.confirmDeleteBtn}
+                        >
+                          {deleting ? (
+                            <ActivityIndicator size="small" color="#FFFFFF" />
+                          ) : (
+                            <>
+                              <Ionicons name="trash-outline" size={15} color="#FFFFFF" />
+                              <Text style={styles.confirmDeleteText}>Confirm Delete</Text>
+                            </>
+                          )}
+                        </ScalePressable>
+                      </View>
+                    ) : (
+                      <View style={styles.ownerButtonsRow}>
+                        <ScalePressable
+                          onPress={() => openEditTaskSheet(selectedTask)}
+                          style={styles.editBtn}
+                        >
+                          <Ionicons name="create-outline" size={15} color={GladColors.primary} />
+                          <Text style={styles.editBtnText}>Edit Task</Text>
+                        </ScalePressable>
+                        <ScalePressable
+                          onPress={() => setConfirmDelete(true)}
+                          style={styles.deleteBtn}
+                        >
+                          <Ionicons name="trash-outline" size={15} color={GladColors.danger} />
+                          <Text style={styles.deleteBtnText}>Delete</Text>
+                        </ScalePressable>
+                      </View>
+                    )}
+                  </View>
                 </>
+              ) : isFounder ? (
+                <View style={styles.readOnlyNote}>
+                  <Ionicons name="lock-closed-outline" size={14} color={GladColors.fgMuted} />
+                  <Text style={styles.readOnlyText}>
+                    Created by {selectedTask.created_by_name || 'another founder'} · View only
+                  </Text>
+                </View>
               ) : null}
             </ScrollView>
           </>
@@ -691,6 +847,93 @@ const styles = StyleSheet.create({
     fontFamily: GladFonts.regular,
     fontSize: 13.5,
     lineHeight: 20,
+    color: GladColors.fgMuted,
+  },
+  ownerActionsWrap: {
+    marginTop: 6,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: GladColors.line,
+  },
+  ownerButtonsRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  editBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: GladColors.primarySoft,
+    borderRadius: GladRadii.pill,
+    paddingVertical: 12,
+  },
+  editBtnText: {
+    fontFamily: GladFonts.bold,
+    fontSize: 13.5,
+    color: GladColors.primary,
+  },
+  deleteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: GladColors.dangerSoft,
+    borderRadius: GladRadii.pill,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+  },
+  deleteBtnText: {
+    fontFamily: GladFonts.bold,
+    fontSize: 13.5,
+    color: GladColors.danger,
+  },
+  confirmDeleteRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  cancelDeleteBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: GladColors.surface,
+    borderRadius: GladRadii.pill,
+    paddingVertical: 12,
+  },
+  cancelDeleteText: {
+    fontFamily: GladFonts.semibold,
+    fontSize: 13.5,
+    color: GladColors.fg,
+  },
+  confirmDeleteBtn: {
+    flex: 1.4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: GladColors.danger,
+    borderRadius: GladRadii.pill,
+    paddingVertical: 12,
+  },
+  confirmDeleteText: {
+    fontFamily: GladFonts.bold,
+    fontSize: 13.5,
+    color: '#FFFFFF',
+  },
+  readOnlyNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: GladRadii.lg,
+    backgroundColor: GladColors.surface,
+  },
+  readOnlyText: {
+    fontFamily: GladFonts.medium,
+    fontSize: 12.5,
     color: GladColors.fgMuted,
   },
 });

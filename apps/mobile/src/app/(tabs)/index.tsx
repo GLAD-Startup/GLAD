@@ -125,6 +125,7 @@ function DailyTasksStackSection({
   onOpenUpdates,
   onOpenTasks,
   onCycleTask,
+  canEditTask,
   delay = 95,
 }: {
   updates: DailyUpdateItem[];
@@ -133,6 +134,7 @@ function DailyTasksStackSection({
   onOpenUpdates: () => void;
   onOpenTasks: () => void;
   onCycleTask?: (task: TaskItem) => void;
+  canEditTask?: (task: TaskItem) => boolean;
   delay?: number;
 }) {
   const [pageIndex, setPageIndex] = useState<0 | 1>(0);
@@ -261,8 +263,12 @@ function DailyTasksStackSection({
                   <View style={styles.cardTop}>
                     <StatusPill label={t.priority} tone={taskPriorityTone(t.priority)} />
                     <ScalePressable
-                      onPress={onCycleTask ? () => onCycleTask(t) : undefined}
-                      disabled={!onCycleTask}
+                      onPress={
+                        onCycleTask && (!canEditTask || canEditTask(t))
+                          ? () => onCycleTask(t)
+                          : undefined
+                      }
+                      disabled={!onCycleTask || (canEditTask ? !canEditTask(t) : false)}
                     >
                       <StatusPill
                         label={t.status.replace('_', ' ')}
@@ -354,8 +360,13 @@ export default function CockpitScreen() {
     }, [load])
   );
 
+  const isOwnCockpitTask = (task: TaskItem) =>
+    user?.role === 'founder' &&
+    Boolean(task.created_by_name) &&
+    task.created_by_name.trim().toLowerCase() === user.name.trim().toLowerCase();
+
   const handleCycleTask = async (task: TaskItem) => {
-    if (!token || user?.role !== 'founder') return;
+    if (!token || !isOwnCockpitTask(task)) return;
     const next = TASK_NEXT_STATUS[task.status];
     try {
       const res = await gladApi.updateTask(task.id, { status: next }, token);
@@ -583,6 +594,7 @@ export default function CockpitScreen() {
               onOpenUpdates={() => router.push('/daily-updates')}
               onOpenTasks={() => router.push('/tasks')}
               onCycleTask={(t) => void handleCycleTask(t)}
+              canEditTask={isOwnCockpitTask}
               delay={95}
             />
 

@@ -1053,6 +1053,16 @@ export function buildApp(): FastifyInstance {
       return reply.status(404).send({ error: 'Task not found' });
     }
     const row = existing.rows[0];
+    const isTaskCreator =
+      Boolean(row.created_by_name) &&
+      String(row.created_by_name).trim().toLowerCase() ===
+        session.name.trim().toLowerCase();
+
+    if (!isTaskCreator) {
+      return reply
+        .status(403)
+        .send({ error: 'Only the founder who created this task can edit it' });
+    }
 
     let nextAssigneeId = row.assignee_id as string | null;
     let nextAssigneeName = row.assignee_name as string;
@@ -1108,10 +1118,19 @@ export function buildApp(): FastifyInstance {
     }
 
     const { id } = req.params as { id: string };
-    const del = await pool.query(`DELETE FROM tasks WHERE id = $1 RETURNING id`, [id]);
-    if (del.rowCount === 0) {
+    const existing = await pool.query(`SELECT id, created_by_name FROM tasks WHERE id = $1`, [id]);
+    if (existing.rowCount === 0) {
       return reply.status(404).send({ error: 'Task not found' });
     }
+    const createdBy = existing.rows[0].created_by_name as string | undefined;
+    const isTaskCreator =
+      Boolean(createdBy) &&
+      String(createdBy).trim().toLowerCase() === session.name.trim().toLowerCase();
+    if (!isTaskCreator) {
+      return reply.status(403).send({ error: 'Only the task creator can delete it' });
+    }
+
+    await pool.query(`DELETE FROM tasks WHERE id = $1`, [id]);
     return { deleted: true, id };
   });
 
@@ -1192,6 +1211,73 @@ export function buildApp(): FastifyInstance {
     return reply.status(201).send({ update: enriched.rows[0] });
   });
 
+  app.patch('/api/daily-updates/:id', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+    if (session.role !== 'founder') {
+      return reply.status(403).send({ error: 'Founder access required' });
+    }
+
+    const { id } = req.params as { id: string };
+    const body = z
+      .object({
+        projectId: z.string().uuid().nullable().optional(),
+        yesterdaySummary: z.string().max(1000).optional(),
+        todayPlan: z.string().min(3).max(1000).optional(),
+        blockers: z.string().max(600).optional(),
+        mood: z.enum(['on_track', 'shipping', 'blocked']).optional(),
+        clientVisible: z.boolean().optional(),
+      })
+      .safeParse(req.body);
+
+    if (!body.success) {
+      return reply.status(400).send({ error: 'Invalid daily update payload' });
+    }
+
+    const existing = await pool.query(`SELECT * FROM daily_updates WHERE id = $1`, [id]);
+    if (existing.rowCount === 0) {
+      return reply.status(404).send({ error: 'Update not found' });
+    }
+    const row = existing.rows[0];
+    const isAuthor = row.author_id
+      ? row.author_id === session.userId
+      : String(row.author_name).trim().toLowerCase() ===
+        session.name.trim().toLowerCase();
+    if (!isAuthor) {
+      return reply.status(403).send({ error: 'Only the author can edit this update' });
+    }
+
+    await pool.query(
+      `UPDATE daily_updates
+       SET project_id = $1,
+           yesterday_summary = $2,
+           today_plan = $3,
+           blockers = $4,
+           mood = $5,
+           client_visible = $6
+       WHERE id = $7`,
+      [
+        body.data.projectId !== undefined ? body.data.projectId : row.project_id,
+        body.data.yesterdaySummary !== undefined
+          ? body.data.yesterdaySummary.trim()
+          : row.yesterday_summary,
+        body.data.todayPlan !== undefined
+          ? body.data.todayPlan.trim()
+          : row.today_plan,
+        body.data.blockers !== undefined ? body.data.blockers.trim() : row.blockers,
+        body.data.mood ?? row.mood,
+        body.data.clientVisible ?? row.client_visible,
+        id,
+      ]
+    );
+
+    const enriched = await pool.query(
+      `SELECT d.*, p.name AS project_name FROM daily_updates d LEFT JOIN projects p ON p.id = d.project_id WHERE d.id = $1`,
+      [id]
+    );
+    return { update: enriched.rows[0] };
+  });
+
   app.delete('/api/daily-updates/:id', async (req, reply) => {
     const session = extractSession(req);
     if (!session) return reply.status(401).send({ error: 'Unauthorized' });
@@ -1200,10 +1286,23 @@ export function buildApp(): FastifyInstance {
     }
 
     const { id } = req.params as { id: string };
-    const del = await pool.query(`DELETE FROM daily_updates WHERE id = $1 RETURNING id`, [id]);
-    if (del.rowCount === 0) {
+    const existing = await pool.query(
+      `SELECT id, author_id, author_name FROM daily_updates WHERE id = $1`,
+      [id]
+    );
+    if (existing.rowCount === 0) {
       return reply.status(404).send({ error: 'Update not found' });
     }
+    const row = existing.rows[0];
+    const isAuthor = row.author_id
+      ? row.author_id === session.userId
+      : String(row.author_name).trim().toLowerCase() ===
+        session.name.trim().toLowerCase();
+    if (!isAuthor) {
+      return reply.status(403).send({ error: 'Only the author can delete this update' });
+    }
+
+    await pool.query(`DELETE FROM daily_updates WHERE id = $1`, [id]);
     return { deleted: true, id };
   });
 
