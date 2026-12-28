@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import { Platform } from 'react-native';
 import { File, Paths } from 'expo-file-system';
 import {
+  ApiHttpError,
   AppUser,
   getApiBaseUrl,
   gladApi,
@@ -11,6 +12,7 @@ import {
 interface StoredSession {
   token: string;
   user: AppUser;
+  apiBaseUrl?: string;
 }
 
 interface AuthContextValue {
@@ -34,20 +36,27 @@ const SESSION_FILE_NAME = 'glad-session-v1.json';
 
 function readStoredSession(): StoredSession | null {
   try {
+    const expectedUrl = getApiBaseUrl();
+    let parsed: StoredSession | null = null;
     if (Platform.OS === 'web') {
       if (typeof window !== 'undefined' && window.localStorage) {
         const raw = window.localStorage.getItem(STORAGE_KEY);
         if (!raw) return null;
-        return JSON.parse(raw) as StoredSession;
+        parsed = JSON.parse(raw) as StoredSession;
       }
+    } else {
+      const file = new File(Paths.document, SESSION_FILE_NAME);
+      if (!file.exists) return null;
+      const raw = file.textSync().trim();
+      if (!raw) return null;
+      parsed = JSON.parse(raw) as StoredSession;
+    }
+    if (!parsed?.token || !parsed?.user?.email) return null;
+    // Discard sessions created against another server/environment (e.g. local dev vs deployed preview).
+    if (!parsed.apiBaseUrl || parsed.apiBaseUrl !== expectedUrl) {
+      writeStoredSession(null);
       return null;
     }
-    const file = new File(Paths.document, SESSION_FILE_NAME);
-    if (!file.exists) return null;
-    const raw = file.textSync().trim();
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as StoredSession;
-    if (!parsed?.token || !parsed?.user?.email) return null;
     return parsed;
   } catch {
     return null;
@@ -82,7 +91,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AppUser | null>(() => initialSession?.user ?? null);
   const [token, setToken] = useState<string | null>(() => initialSession?.token ?? null);
   const [accounts, setAccounts] = useState<AppUser[]>([]);
-  const [isReady, setIsReady] = useState(() => initialSession !== null);
+  const [isReady, setIsReady] = useState(() => initialSession === null);
   const [isConnected, setIsConnected] = useState(false);
   const [apiBaseUrl, setApiBaseUrl] = useState(() => getApiBaseUrl());
   const [error, setError] = useState<string | null>(null);
@@ -129,15 +138,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (initialSession) {
           try {
             await gladApi.me(initialSession.token);
-          } catch {
-            try {
-              const renewed = await gladApi.login(initialSession.user.email);
-              if (!active) return;
-              setUser(renewed.user);
-              setToken(renewed.token);
-              writeStoredSession({ token: renewed.token, user: renewed.user });
-            } catch {
-              // Keep existing local session unless the user explicitly signs out
+          } catch (meErr) {
+            if (meErr instanceof ApiHttpError && (meErr.status === 401 || meErr.status === 403)) {
+              try {
+                const renewed = await gladApi.login(initialSession.user.email);
+                if (!active) return;
+                setUser(renewed.user);
+                setToken(renewed.token);
+                writeStoredSession({
+                  token: renewed.token,
+                  user: renewed.user,
+                  apiBaseUrl: currentUrl,
+                });
+              } catch {
+                if (!active) return;
+                setUser(null);
+                setToken(null);
+                writeStoredSession(null);
+              }
             }
           }
         }
@@ -159,11 +177,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signIn = useCallback(async (email: string) => {
     const res = await gladApi.login(email);
+    const activeUrl = getApiBaseUrl();
+    setApiBaseUrl(activeUrl);
     setUser(res.user);
     setToken(res.token);
     setIsConnected(true);
     setError(null);
-    writeStoredSession({ token: res.token, user: res.user });
+    writeStoredSession({ token: res.token, user: res.user, apiBaseUrl: activeUrl });
   }, []);
 
   const signOut = useCallback(() => {

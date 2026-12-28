@@ -194,7 +194,7 @@ function DailyTasksStackSection({
       <View
         style={styles.pagerBleedWrap}
         onLayout={(e) => {
-          const w = e.nativeEvent.layout.width;
+          const w = Math.round(e.nativeEvent.layout.width);
           if (w > 0 && w !== pagerWidth) {
             setPagerWidth(w);
             pagerWidthSv.set(w);

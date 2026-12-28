@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Dimensions,
   Image,
@@ -19,6 +19,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
   AnimatedStyle,
+  cancelAnimation,
   Easing,
   Extrapolation,
   FadeIn,
@@ -431,12 +432,13 @@ export function AnimatedSection({
   delay?: number;
   style?: StyleProp<ViewStyle>;
 }) {
+  const enteringConfig = useMemo(
+    () => FadeIn.delay(Math.min(delay, 160)).duration(200).easing(SMOOTH_EASE),
+    [delay]
+  );
+
   return (
-    <Animated.View
-      entering={FadeIn.delay(Math.min(delay, 160)).duration(220).easing(SMOOTH_EASE)}
-      layout={LIST_LAYOUT}
-      style={style}
-    >
+    <Animated.View entering={enteringConfig} style={style}>
       {children}
     </Animated.View>
   );
@@ -484,7 +486,11 @@ export function AnimatedProgressBar({
 
 export function useCollapsingHeader() {
   const scrollY = useSharedValue(0);
-  const [headerHeight, setHeaderHeight] = useState(148);
+  const [headerHeight, setHeaderHeightState] = useState(164);
+  const setHeaderHeight = useCallback((next: number) => {
+    const rounded = Math.round(next);
+    setHeaderHeightState((prev) => (prev === rounded ? prev : rounded));
+  }, []);
   const scrollHandler = useAnimatedScrollHandler({
     onScroll: (event) => {
       scrollY.set(Math.max(0, event.contentOffset.y));
@@ -527,8 +533,14 @@ function HeaderSyncButton({
         )
       );
     } else {
-      rotation.set(withTiming(0, { duration: 180, easing: SMOOTH_EASE }));
+      cancelAnimation(rotation);
+      if (rotation.get() !== 0) {
+        rotation.set(withTiming(0, { duration: 180, easing: SMOOTH_EASE }));
+      }
     }
+    return () => {
+      cancelAnimation(rotation);
+    };
   }, [isSyncing, rotation]);
 
   const iconAnimStyle = useAnimatedStyle(() => ({
@@ -580,10 +592,12 @@ export function BrandHeader({
   onHeightChange?: (height: number) => void;
 }) {
   const titleWidth = useSharedValue(0);
-  const subtitleHeight = useSharedValue(subtitle ? 40 : 0);
-  const expandedHeight = useSharedValue(subtitle ? 160 : 114);
+  const initialHeight = subtitle ? 164 : 118;
+  const expandedHeight = useSharedValue(initialHeight);
+  const [measuredExpandedHeight, setMeasuredExpandedHeight] = useState(initialHeight);
+  const lastEmittedHeightRef = useRef(0);
 
-  const headerAnimStyle = useAnimatedStyle(() => {
+  const headerBgAnimStyle = useAnimatedStyle(() => {
     if (!scrollY) return {};
     const p = interpolate(
       scrollY.get(),
@@ -591,12 +605,9 @@ export function BrandHeader({
       [0, 1],
       Extrapolation.CLAMP
     );
+    const collapseDelta = Math.max(0, expandedHeight.get() - COLLAPSED_HEADER_HEIGHT);
     return {
-      height: interpolate(
-        p,
-        [0, 1],
-        [expandedHeight.get(), COLLAPSED_HEADER_HEIGHT]
-      ),
+      transform: [{ translateY: interpolate(p, [0, 1], [0, -collapseDelta]) }],
     };
   });
 
@@ -712,14 +723,28 @@ export function BrandHeader({
   );
 
   return (
-    <Animated.View
+    <View
+      pointerEvents="box-none"
       style={[
         styles.headerWrap,
         fixed && styles.headerWrapFixed,
         scrollY ? styles.headerWrapOverlay : null,
-        scrollY ? headerAnimStyle : null,
       ]}
     >
+      {scrollY ? (
+        <>
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.headerBgCollapsible,
+              { height: measuredExpandedHeight },
+              headerBgAnimStyle,
+            ]}
+          />
+          <View pointerEvents="none" style={styles.headerBgTopRail} />
+        </>
+      ) : null}
+
       <View style={styles.topRow}>
         <View style={styles.brandRow}>
           {onBack ? (
@@ -765,30 +790,38 @@ export function BrandHeader({
         {actionsContent}
       </View>
 
-      <Animated.View
+      <View
+        pointerEvents="none"
         onLayout={(e) => {
-          titleWidth.set(e.nativeEvent.layout.width);
-        }}
-        style={[styles.titleAlignLeft, titleAnimStyle]}
-      >
-        <Text style={styles.title}>{title}</Text>
-      </Animated.View>
-
-      {subtitle ? (
-        <Animated.Text
-          onLayout={(e) => {
-            const h = e.nativeEvent.layout.height;
-            subtitleHeight.set(h);
-            const total = 10 + 44 + 4 + 48 + 2 + h + 12;
+          const lowerH = e.nativeEvent.layout.height;
+          const total = Math.round(10 + 44 + lowerH + 12);
+          if (total > 0 && total !== lastEmittedHeightRef.current) {
+            lastEmittedHeightRef.current = total;
             expandedHeight.set(total);
+            setMeasuredExpandedHeight(total);
             onHeightChange?.(total);
+          }
+        }}
+      >
+        <Animated.View
+          onLayout={(e) => {
+            const w = Math.round(e.nativeEvent.layout.width);
+            if (w > 0) {
+              titleWidth.set(w);
+            }
           }}
-          style={[styles.subtitle, subtitleAnimStyle]}
+          style={[styles.titleAlignLeft, titleAnimStyle]}
         >
-          {subtitle}
-        </Animated.Text>
-      ) : null}
-    </Animated.View>
+          <Text style={styles.title}>{title}</Text>
+        </Animated.View>
+
+        {subtitle ? (
+          <Animated.Text style={[styles.subtitle, subtitleAnimStyle]}>
+            {subtitle}
+          </Animated.Text>
+        ) : null}
+      </View>
+    </View>
   );
 }
 
@@ -919,8 +952,23 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     zIndex: 20,
-    overflow: 'hidden',
+    backgroundColor: 'transparent',
     gap: 0,
+  },
+  headerBgCollapsible: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: GladColors.bg,
+  },
+  headerBgTopRail: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: COLLAPSED_HEADER_HEIGHT,
+    backgroundColor: GladColors.bg,
   },
   topRow: {
     height: 44,

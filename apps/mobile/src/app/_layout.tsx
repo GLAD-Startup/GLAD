@@ -44,14 +44,18 @@ function RootNavigator({ fontsLoaded }: { fontsLoaded: boolean }) {
   }, [appReady, user, inLogin, router]);
 
   useEffect(() => {
-    SystemUI.setBackgroundColorAsync(inLogin ? '#FFFFFF' : GladColors.bg).catch(() => {});
+    SystemUI.setBackgroundColorAsync(inLogin || !user ? '#FFFFFF' : GladColors.bg).catch(() => {});
     if (Platform.OS === 'android') {
       const navBar = requireOptionalNativeModule<{
         setStyle: (style: 'light' | 'dark') => Promise<void>;
       }>('ExpoNavigationBar');
       navBar?.setStyle('dark').catch(() => {});
     }
-  }, [inLogin]);
+  }, [inLogin, user]);
+
+  if (!appReady) {
+    return null;
+  }
 
   return (
     <>
@@ -60,16 +64,20 @@ function RootNavigator({ fontsLoaded }: { fontsLoaded: boolean }) {
         screenOptions={{
           headerShown: false,
           animation: 'fade_from_bottom',
-          contentStyle: { backgroundColor: GladColors.bg },
+          contentStyle: { backgroundColor: user ? GladColors.bg : '#FFFFFF' },
         }}
       >
-        <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
-        <Stack.Screen name="login" options={{ animation: 'fade' }} />
-        <Stack.Screen name="project/[id]" options={{ animation: 'slide_from_right' }} />
-        <Stack.Screen name="tasks" options={{ animation: 'slide_from_right' }} />
-        <Stack.Screen name="daily-updates" options={{ animation: 'slide_from_right' }} />
-        <Stack.Screen name="people" options={{ animation: 'slide_from_right' }} />
-        <Stack.Screen name="github" options={{ animation: 'slide_from_right' }} />
+        <Stack.Protected guard={!user} redirectTo="/(tabs)">
+          <Stack.Screen name="login" options={{ animation: 'fade' }} />
+        </Stack.Protected>
+        <Stack.Protected guard={Boolean(user)} redirectTo="/login">
+          <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
+          <Stack.Screen name="project/[id]" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="tasks" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="daily-updates" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="people" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="github" options={{ animation: 'slide_from_right' }} />
+        </Stack.Protected>
       </Stack>
     </>
   );

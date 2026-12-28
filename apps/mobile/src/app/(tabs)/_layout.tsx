@@ -111,9 +111,14 @@ function FloatingRollupTabBar({
   const openProgress = useSharedValue(0);
   const fabScale = useSharedValue(1);
 
-  if (isOpen && !menuMounted) {
-    setMenuMounted(true);
-  }
+  const toggleMenu = () => {
+    if (!isOpen) {
+      setMenuMounted(true);
+      setIsOpen(true);
+    } else {
+      setIsOpen(false);
+    }
+  };
 
   useEffect(() => {
     if (isOpen) {
@@ -216,7 +221,7 @@ function FloatingRollupTabBar({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={isOpen ? 'Close navigation menu' : 'Open navigation menu'}
-          onPress={() => setIsOpen((v) => !v)}
+          onPress={toggleMenu}
           onPressIn={() => {
             fabScale.set(withTiming(0.92, { duration: 90, easing: MENU_EASE }));
           }}
@@ -246,7 +251,8 @@ function FloatingRollupTabBar({
 
 export default function TabsLayout() {
   const { user } = useAuth();
-  const isFounder = user?.role === 'founder';
+  if (!user) return null;
+  const isFounder = user.role === 'founder';
 
   return (
     <Tabs

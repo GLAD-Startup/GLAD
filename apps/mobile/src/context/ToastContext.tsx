@@ -3,6 +3,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -26,9 +27,7 @@ interface ToastState {
   detail?: string;
 }
 
-interface ToastContextValue {
-  activeToast: ToastState | null;
-  modalOpenCount: number;
+interface ToastActionsValue {
   registerModalHost: () => () => void;
   showToast: (
     tone: ToastTone,
@@ -42,20 +41,27 @@ interface ToastContextValue {
   dismiss: () => void;
 }
 
-const ToastContext = createContext<ToastContextValue | null>(null);
+interface ToastStateValue {
+  activeToast: ToastState | null;
+  modalOpenCount: number;
+}
+
+const ToastActionsContext = createContext<ToastActionsValue | null>(null);
+const ToastStateContext = createContext<ToastStateValue | null>(null);
 
 const TOAST_EASE = Easing.out(Easing.cubic);
 
 export function ToastViewport({ inModal = false }: { inModal?: boolean }) {
-  const ctx = useContext(ToastContext);
+  const actions = useContext(ToastActionsContext);
+  const state = useContext(ToastStateContext);
   const insets = useSafeAreaInsets();
   const [rendered, setRendered] = useState<ToastState | null>(null);
   const opacity = useSharedValue(0);
   const translateY = useSharedValue(-12);
   const scale = useSharedValue(0.96);
 
-  const activeToast = ctx?.activeToast ?? null;
-  const shouldRenderHere = inModal || (ctx?.modalOpenCount ?? 0) === 0;
+  const activeToast = state?.activeToast ?? null;
+  const shouldRenderHere = inModal || (state?.modalOpenCount ?? 0) === 0;
 
   if (activeToast && rendered?.id !== activeToast.id) {
     setRendered(activeToast);
@@ -141,7 +147,7 @@ export function ToastViewport({ inModal = false }: { inModal?: boolean }) {
         ]}
       >
         <Pressable
-          onPress={() => ctx?.dismiss()}
+          onPress={() => actions?.dismiss()}
           style={styles.toastPress}
         >
           <View style={[styles.iconHalo, { backgroundColor: toneConfig.iconBg }]}>
@@ -240,27 +246,38 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     [showToast]
   );
 
+  const actionsValue = useMemo<ToastActionsValue>(
+    () => ({
+      registerModalHost,
+      showToast,
+      success,
+      error,
+      info,
+      dismiss,
+    }),
+    [registerModalHost, showToast, success, error, info, dismiss]
+  );
+
+  const stateValue = useMemo<ToastStateValue>(
+    () => ({
+      activeToast,
+      modalOpenCount,
+    }),
+    [activeToast, modalOpenCount]
+  );
+
   return (
-    <ToastContext.Provider
-      value={{
-        activeToast,
-        modalOpenCount,
-        registerModalHost,
-        showToast,
-        success,
-        error,
-        info,
-        dismiss,
-      }}
-    >
-      {children}
-      <ToastViewport />
-    </ToastContext.Provider>
+    <ToastActionsContext.Provider value={actionsValue}>
+      <ToastStateContext.Provider value={stateValue}>
+        {children}
+        <ToastViewport />
+      </ToastStateContext.Provider>
+    </ToastActionsContext.Provider>
   );
 }
 
 export function useToast() {
-  const ctx = useContext(ToastContext);
+  const ctx = useContext(ToastActionsContext);
   if (!ctx) {
     throw new Error('useToast must be used inside ToastProvider');
   }
@@ -268,7 +285,7 @@ export function useToast() {
 }
 
 export function useOptionalToast() {
-  return useContext(ToastContext);
+  return useContext(ToastActionsContext);
 }
 
 const styles = StyleSheet.create({

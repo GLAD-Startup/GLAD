@@ -6,19 +6,32 @@ import { File, Paths } from 'expo-file-system';
 const RAW_API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:4002';
 const API_URL_STORAGE_KEY = 'glad_api_url_override_v1';
 
+function isPrivateOrLocalUrl(url: string): boolean {
+  return /^https?:\/\/(localhost|127\.0\.0\.1|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(
+    url.trim()
+  );
+}
+
 function readPersistedApiUrl(): string | null {
   try {
+    let saved: string | null = null;
     if (Platform.OS === 'web') {
       if (typeof window !== 'undefined' && window.localStorage) {
-        return window.localStorage.getItem(API_URL_STORAGE_KEY);
+        saved = window.localStorage.getItem(API_URL_STORAGE_KEY);
       }
+    } else {
+      const file = new File(Paths.document, 'glad-api-url.txt');
+      if (file.exists) {
+        saved = file.textSync().trim() || null;
+      }
+    }
+    if (!saved) return null;
+    const rawIsRemote = !isPrivateOrLocalUrl(RAW_API_URL);
+    if (rawIsRemote && isPrivateOrLocalUrl(saved)) {
+      // Ignore leftover dev-build LAN/localhost overrides when running a remote build.
       return null;
     }
-    const file = new File(Paths.document, 'glad-api-url.txt');
-    if (file.exists) {
-      const value = file.textSync().trim();
-      return value || null;
-    }
+    return saved;
   } catch {
     // Ignore storage read errors
   }
@@ -405,28 +418,46 @@ export interface ClientDashboardResponse {
 
 export type DashboardResponse = FounderDashboardResponse | ClientDashboardResponse;
 
+export class ApiHttpError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
 async function request<T>(
   path: string,
   options: RequestInit = {},
   token?: string | null
 ): Promise<T> {
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
     ...((options.headers as Record<string, string>) ?? {}),
   };
+  if (options.body !== undefined && !headers['Content-Type']) {
+    headers['Content-Type'] = 'application/json';
+  }
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
 
   const baseUrl = getApiBaseUrl();
+  const timeoutMs = path.includes('/github/') ? 25000 : 12000;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
   let res: Response;
   try {
     res = await fetch(`${baseUrl}${path}`, {
       ...options,
       headers,
+      signal: options.signal ?? controller.signal,
     });
   } catch (err) {
     const rawMsg = err instanceof Error ? err.message : 'Network error';
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error(`Request timed out reaching ${baseUrl}`);
+    }
     if (
       rawMsg.includes('ConnectException') ||
       rawMsg.includes('Network request failed') ||
@@ -436,11 +467,16 @@ async function request<T>(
       throw new Error(`Cannot reach API server at ${baseUrl}`);
     }
     throw new Error(rawMsg);
+  } finally {
+    clearTimeout(timer);
   }
 
   const json = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(json.error || `Request failed (${res.status})`);
+    throw new ApiHttpError(
+      json.error || `Request failed (${res.status})`,
+      res.status
+    );
   }
   return json as T;
 }
