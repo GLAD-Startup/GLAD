@@ -5,12 +5,17 @@ import { seedDatabase } from './db/seed.js';
 const PORT = Number(process.env.PORT ?? 4002);
 const HOST = process.env.HOST ?? '0.0.0.0';
 
+const app = buildApp();
+
 async function start() {
-  await runMigrations();
-  await seedDatabase();
-  const app = buildApp();
+  if (!process.env.VERCEL) {
+    await runMigrations();
+    await seedDatabase();
+  }
   await app.listen({ port: PORT, host: HOST });
-  console.log(`GLAD Studio API running at http://${HOST}:${PORT}`);
+  if (!process.env.VERCEL) {
+    console.log(`GLAD Studio API running at http://${HOST}:${PORT}`);
+  }
 }
 
 start().catch((err) => {

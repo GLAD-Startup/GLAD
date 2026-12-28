@@ -1,3 +1,4 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
 import { z } from 'zod';
@@ -1409,4 +1410,14 @@ export function buildApp(): FastifyInstance {
   });
 
   return app;
+}
+
+let vercelApp: FastifyInstance | null = null;
+
+export default async function handler(req: IncomingMessage, res: ServerResponse) {
+  if (!vercelApp) {
+    vercelApp = buildApp();
+    await vercelApp.ready();
+  }
+  vercelApp.server.emit('request', req, res);
 }
