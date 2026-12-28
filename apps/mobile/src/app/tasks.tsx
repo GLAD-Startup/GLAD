@@ -1,0 +1,694 @@
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Keyboard,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useFocusEffect, useRouter } from 'expo-router';
+import Animated from 'react-native-reanimated';
+import { Ionicons } from '@expo/vector-icons';
+import {
+  AnimatedSection,
+  BottomSheetModal,
+  BrandHeader,
+  CardDetailsButton,
+  DetailRow,
+  ScalePressable,
+  StatusPill,
+  useCollapsingHeader,
+  useKeyboardShift,
+} from '@/components/GladUi';
+import {
+  GladColors,
+  GladFonts,
+  GladRadii,
+  GladShadows,
+  GladSpacing,
+} from '@/constants/gladTheme';
+import { useAuth } from '@/context/AuthContext';
+import { useToast } from '@/context/ToastContext';
+import { AppUser, gladApi, ProjectSummary, TaskItem } from '@/lib/api';
+
+const STATUS_FILTERS: ('all' | TaskItem['status'])[] = [
+  'all',
+  'todo',
+  'in_progress',
+  'in_review',
+  'done',
+];
+
+const NEXT_STATUS: Record<TaskItem['status'], TaskItem['status']> = {
+  todo: 'in_progress',
+  in_progress: 'in_review',
+  in_review: 'done',
+  done: 'todo',
+};
+
+export default function TasksScreen() {
+  const { user, token } = useAuth();
+  const toast = useToast();
+  const isFounder = user?.role === 'founder';
+  const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const { scrollY, scrollHandler, headerHeight, setHeaderHeight } = useCollapsingHeader();
+
+  const [tasks, setTasks] = useState<TaskItem[]>([]);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [founders, setFounders] = useState<AppUser[]>([]);
+  const [filter, setFilter] = useState<'all' | TaskItem['status']>('all');
+  const [selectedTask, setSelectedTask] = useState<TaskItem | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const [composerOpen, setComposerOpen] = useState(false);
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [priority, setPriority] = useState<TaskItem['priority']>('medium');
+  const [projectId, setProjectId] = useState<string | null>(null);
+  const [assigneeId, setAssigneeId] = useState<string | null>(null);
+  const [clientVisible, setClientVisible] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  const formRef = useRef<React.ComponentRef<typeof View> | null>(null);
+  const { animatedShiftStyle, registerFocusedView } = useKeyboardShift(18);
+
+  const load = useCallback(
+    async (isRefresh = false) => {
+      if (!token) return;
+      if (isRefresh) setRefreshing(true);
+      else setLoading(true);
+      try {
+        const [taskRes, projRes, usersRes] = await Promise.all([
+          gladApi.getTasks(token),
+          gladApi.getProjects(token),
+          isFounder ? gladApi.getUsers(token) : Promise.resolve({ users: [] }),
+        ]);
+        setTasks(taskRes.tasks);
+        setProjects(projRes.projects);
+        setFounders(usersRes.users.filter((u) => u.role === 'founder'));
+        if (isRefresh) {
+          toast.success('Tasks synced');
+        }
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'Unable to load tasks');
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [token, isFounder, toast]
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load])
+  );
+
+  const visibleTasks = useMemo(() => {
+    if (filter === 'all') return tasks;
+    return tasks.filter((t) => t.status === filter);
+  }, [tasks, filter]);
+
+  const handleSetStatus = async (task: TaskItem, next: TaskItem['status']) => {
+    if (!token || !isFounder || task.status === next) return;
+    try {
+      const res = await gladApi.updateTask(task.id, { status: next }, token);
+      setTasks((prev) => prev.map((t) => (t.id === task.id ? res.task : t)));
+      setSelectedTask((curr) => (curr?.id === task.id ? res.task : curr));
+      toast.success(`Task marked ${next.replace('_', ' ')}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to update task');
+    }
+  };
+
+  const handleCycleStatus = async (task: TaskItem) => {
+    await handleSetStatus(task, NEXT_STATUS[task.status]);
+  };
+
+  const handleCreateTask = async () => {
+    if (!token || !isFounder) return;
+    if (title.trim().length < 2) {
+      toast.error('Missing title', 'Enter a task title.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await gladApi.createTask(
+        {
+          title: title.trim(),
+          description: description.trim(),
+          priority,
+          projectId,
+          assigneeId,
+          clientVisible,
+        },
+        token
+      );
+      setTasks((prev) => [res.task, ...prev]);
+      setTitle('');
+      setDescription('');
+      setComposerOpen(false);
+      toast.success('Task created');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to create task');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const priorityTone = (p: TaskItem['priority']) => {
+    if (p === 'urgent') return 'danger' as const;
+    if (p === 'high') return 'warning' as const;
+    if (p === 'medium') return 'primary' as const;
+    return 'neutral' as const;
+  };
+
+  const statusTone = (s: TaskItem['status']) => {
+    if (s === 'done') return 'success' as const;
+    if (s === 'in_review') return 'violet' as const;
+    if (s === 'in_progress') return 'primary' as const;
+    return 'neutral' as const;
+  };
+
+  return (
+    <SafeAreaView style={styles.screen} edges={['top']}>
+      <View style={styles.body}>
+        <BrandHeader
+          fixed
+          onBack={() => router.back()}
+          scrollY={scrollY}
+          onHeightChange={setHeaderHeight}
+          onSync={() => void load(true)}
+          isSyncing={refreshing}
+          eyebrow="Sprint Board"
+          title="Tasks"
+          subtitle={`${tasks.filter((t) => t.status !== 'done').length} open tasks · ${isFounder ? 'Tap status pills to advance.' : 'Client portal view.'}`}
+          rightAction={
+            isFounder
+              ? {
+                  icon: 'add',
+                  onPress: () => setComposerOpen(true),
+                  variant: 'primary',
+                  accessibilityLabel: 'New task',
+                }
+              : undefined
+          }
+        />
+        <Animated.ScrollView
+          onScroll={scrollHandler}
+          scrollEventThrottle={16}
+          contentContainerStyle={[
+            styles.container,
+            {
+              paddingTop: headerHeight + 10,
+              paddingBottom: Math.max(insets.bottom, 24) + 24,
+            },
+          ]}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => load(true)}
+              progressViewOffset={headerHeight}
+              tintColor={GladColors.primary}
+            />
+          }
+        >
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.filterRow}
+        >
+          {STATUS_FILTERS.map((s) => {
+            const active = filter === s;
+            return (
+              <ScalePressable
+                key={s}
+                onPress={() => setFilter(s)}
+                style={[styles.filterChip, active && styles.filterChipActive]}
+              >
+                <Text style={[styles.filterText, active && styles.filterTextActive]}>
+                  {s === 'all' ? 'All' : s.replace('_', ' ')}
+                </Text>
+              </ScalePressable>
+            );
+          })}
+        </ScrollView>
+
+        {loading && tasks.length === 0 ? (
+          <View style={styles.loadingWrap}>
+            <ActivityIndicator size="large" color={GladColors.primary} />
+          </View>
+        ) : visibleTasks.length === 0 ? (
+          <View style={styles.emptyCard}>
+            <Ionicons name="checkbox-outline" size={22} color={GladColors.fgDim} />
+            <Text style={styles.emptyText}>No tasks in this status yet.</Text>
+          </View>
+        ) : (
+          visibleTasks.map((task, idx) => (
+            <AnimatedSection key={task.id} delay={idx * 45} style={styles.card}>
+              <View style={styles.rowBetween}>
+                <StatusPill label={task.priority} tone={priorityTone(task.priority)} />
+                <ScalePressable
+                  onPress={() => void handleCycleStatus(task)}
+                  disabled={!isFounder}
+                >
+                  <StatusPill
+                    label={task.status.replace('_', ' ')}
+                    tone={statusTone(task.status)}
+                  />
+                </ScalePressable>
+              </View>
+
+              <Text style={styles.taskTitle} numberOfLines={2}>
+                {task.title}
+              </Text>
+
+              <View style={styles.metaRow}>
+                <Text style={styles.metaText} numberOfLines={1}>
+                  {task.assignee_name}
+                  {task.project_name ? ` · ${task.project_name}` : ' · Studio Internal'}
+                </Text>
+                <CardDetailsButton onPress={() => setSelectedTask(task)} />
+              </View>
+            </AnimatedSection>
+          ))
+        )}
+        </Animated.ScrollView>
+      </View>
+
+      {/* New Task Bottom Sheet */}
+      <BottomSheetModal
+        visible={composerOpen}
+        onClose={() => setComposerOpen(false)}
+        paddingBottom={Math.max(insets.bottom, 24) + 12}
+        shiftStyle={animatedShiftStyle}
+      >
+        <View style={styles.rowBetween}>
+              <Text style={styles.sheetTitle}>New Task</Text>
+              <Pressable onPress={() => setComposerOpen(false)} style={styles.closeBtn}>
+                <Ionicons name="close" size={20} color={GladColors.fg} />
+              </Pressable>
+            </View>
+
+            <ScrollView
+              bounces={false}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.sheetBody}
+            >
+              <View ref={formRef} collapsable={false} style={styles.sheetBody}>
+                <TextInput
+                  value={title}
+                  onFocus={() => registerFocusedView(formRef.current)}
+                  onChangeText={setTitle}
+                  placeholder="Task title"
+                  placeholderTextColor={GladColors.fgDim}
+                  style={styles.input}
+                />
+                <TextInput
+                  value={description}
+                  onFocus={() => registerFocusedView(formRef.current)}
+                  onChangeText={setDescription}
+                  placeholder="Details or acceptance criteria..."
+                  placeholderTextColor={GladColors.fgDim}
+                  multiline
+                  style={[styles.input, styles.textArea]}
+                />
+
+                <Text style={styles.fieldLabel}>Priority</Text>
+                <View style={styles.chipWrap}>
+                  {(['low', 'medium', 'high', 'urgent'] as const).map((p) => (
+                    <Pressable
+                      key={p}
+                      onPress={() => setPriority(p)}
+                      style={[styles.selectChip, priority === p && styles.selectChipActive]}
+                    >
+                      <Text
+                        style={[
+                          styles.selectChipText,
+                          priority === p && styles.selectChipTextActive,
+                        ]}
+                      >
+                        {p}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+
+                <Text style={styles.fieldLabel}>Assignee</Text>
+                <View style={styles.chipWrap}>
+                  <Pressable
+                    onPress={() => setAssigneeId(null)}
+                    style={[styles.selectChip, assigneeId === null && styles.selectChipActive]}
+                  >
+                    <Text
+                      style={[
+                        styles.selectChipText,
+                        assigneeId === null && styles.selectChipTextActive,
+                      ]}
+                    >
+                      Unassigned
+                    </Text>
+                  </Pressable>
+                  {founders.map((f) => (
+                    <Pressable
+                      key={f.id}
+                      onPress={() => setAssigneeId(f.id)}
+                      style={[styles.selectChip, assigneeId === f.id && styles.selectChipActive]}
+                    >
+                      <Text
+                        style={[
+                          styles.selectChipText,
+                          assigneeId === f.id && styles.selectChipTextActive,
+                        ]}
+                      >
+                        {f.name.split(' ')[0]}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+
+                <Text style={styles.fieldLabel}>Project</Text>
+                <View style={styles.chipWrap}>
+                  <Pressable
+                    onPress={() => setProjectId(null)}
+                    style={[styles.selectChip, projectId === null && styles.selectChipActive]}
+                  >
+                    <Text
+                      style={[
+                        styles.selectChipText,
+                        projectId === null && styles.selectChipTextActive,
+                      ]}
+                    >
+                      Studio
+                    </Text>
+                  </Pressable>
+                  {projects.map((p) => (
+                    <Pressable
+                      key={p.id}
+                      onPress={() => setProjectId(p.id)}
+                      style={[styles.selectChip, projectId === p.id && styles.selectChipActive]}
+                    >
+                      <Text
+                        style={[
+                          styles.selectChipText,
+                          projectId === p.id && styles.selectChipTextActive,
+                        ]}
+                      >
+                        {p.name.split(' ').slice(0, 2).join(' ')}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+
+                <Pressable
+                  onPress={() => setClientVisible((v) => !v)}
+                  style={styles.toggleRow}
+                >
+                  <Ionicons
+                    name={clientVisible ? 'checkbox' : 'square-outline'}
+                    size={20}
+                    color={clientVisible ? GladColors.primary : GladColors.fgMuted}
+                  />
+                  <Text style={styles.toggleText}>Visible to client on their portal</Text>
+                </Pressable>
+
+                <ScalePressable
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    void handleCreateTask();
+                  }}
+                  disabled={saving}
+                  style={styles.saveBtn}
+                >
+                  {saving ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Text style={styles.saveBtnText}>Create Task</Text>
+                  )}
+                </ScalePressable>
+              </View>
+            </ScrollView>
+      </BottomSheetModal>
+
+      <BottomSheetModal
+        visible={selectedTask !== null}
+        onClose={() => setSelectedTask(null)}
+        paddingBottom={Math.max(insets.bottom, 24) + 12}
+      >
+        {selectedTask ? (
+          <>
+            <View style={styles.rowBetween}>
+              <View style={styles.detailBadgesRow}>
+                <StatusPill
+                  label={selectedTask.priority}
+                  tone={priorityTone(selectedTask.priority)}
+                />
+                <StatusPill
+                  label={selectedTask.status.replace('_', ' ')}
+                  tone={statusTone(selectedTask.status)}
+                />
+                {!selectedTask.client_visible && isFounder ? (
+                  <StatusPill label="Internal" tone="dark" />
+                ) : null}
+              </View>
+              <Pressable onPress={() => setSelectedTask(null)} style={styles.closeBtn}>
+                <Ionicons name="close" size={20} color={GladColors.fg} />
+              </Pressable>
+            </View>
+
+            <ScrollView
+              bounces={false}
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.sheetBody}
+            >
+              <Text style={styles.sheetTitle}>{selectedTask.title}</Text>
+
+              {selectedTask.description ? (
+                <View style={styles.detailSummaryBox}>
+                  <Text style={styles.detailSummaryText}>{selectedTask.description}</Text>
+                </View>
+              ) : null}
+
+              <View style={styles.detailCardBox}>
+                <DetailRow label="Assignee" value={selectedTask.assignee_name} />
+                <DetailRow
+                  label="Project"
+                  value={selectedTask.project_name ?? 'Studio Internal'}
+                />
+                <DetailRow
+                  label="Portal"
+                  value={selectedTask.client_visible ? 'Client Visible' : 'Internal Only'}
+                />
+              </View>
+
+              {isFounder ? (
+                <>
+                  <Text style={styles.fieldLabel}>Update Status</Text>
+                  <View style={styles.chipWrap}>
+                    {(['todo', 'in_progress', 'in_review', 'done'] as const).map((st) => (
+                      <ScalePressable
+                        key={st}
+                        onPress={() => void handleSetStatus(selectedTask, st)}
+                        style={[
+                          styles.selectChip,
+                          selectedTask.status === st && styles.selectChipActive,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.selectChipText,
+                            selectedTask.status === st && styles.selectChipTextActive,
+                          ]}
+                        >
+                          {st.replace('_', ' ')}
+                        </Text>
+                      </ScalePressable>
+                    ))}
+                  </View>
+                </>
+              ) : null}
+            </ScrollView>
+          </>
+        ) : null}
+      </BottomSheetModal>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: GladColors.bg },
+  body: { flex: 1 },
+  container: { paddingHorizontal: GladSpacing.lg, paddingBottom: 40, gap: 14 },
+  addCircleBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: GladColors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  filterRow: { gap: 8, paddingVertical: 2 },
+  filterChip: {
+    paddingHorizontal: 15,
+    paddingVertical: 8,
+    borderRadius: GladRadii.pill,
+    backgroundColor: GladColors.surface,
+    ...GladShadows.card,
+  },
+  filterChipActive: { backgroundColor: GladColors.dark },
+  filterText: {
+    fontFamily: GladFonts.semibold,
+    fontSize: 12.5,
+    color: GladColors.fgMuted,
+    textTransform: 'capitalize',
+  },
+  filterTextActive: { color: '#FFFFFF' },
+  loadingWrap: { paddingVertical: 48, alignItems: 'center' },
+  emptyCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: GladColors.surface,
+    padding: 18,
+    borderRadius: GladRadii.lg,
+  },
+  emptyText: { fontFamily: GladFonts.medium, fontSize: 13.5, color: GladColors.fgMuted },
+  card: {
+    backgroundColor: GladColors.surface,
+    borderRadius: GladRadii.xl,
+    padding: 16,
+    gap: 8,
+    overflow: 'hidden',
+    ...GladShadows.card,
+  },
+  rowBetween: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
+  taskTitle: { fontFamily: GladFonts.bold, fontSize: 16, color: GladColors.fg },
+  taskDesc: { fontFamily: GladFonts.regular, fontSize: 13.5, lineHeight: 19, color: GladColors.fgMuted },
+  metaRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 10,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: GladColors.line,
+  },
+  metaText: {
+    fontFamily: GladFonts.medium,
+    fontSize: 12,
+    color: GladColors.fgMuted,
+    flex: 1,
+    minWidth: 0,
+  },
+  modalBackdrop: { flex: 1, justifyContent: 'flex-end' },
+  modalScrim: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(6, 9, 20, 0.58)',
+  },
+  sheet: {
+    backgroundColor: GladColors.bg,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    paddingTop: 10,
+    paddingHorizontal: 20,
+    maxHeight: '86%',
+    gap: 12,
+  },
+  sheetHandle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: GladColors.lineSolid,
+    alignSelf: 'center',
+  },
+  sheetTitle: { fontFamily: GladFonts.bold, fontSize: 20, color: GladColors.fg },
+  closeBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: GladColors.surface2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sheetBody: { gap: 10, paddingBottom: 8 },
+  input: {
+    backgroundColor: GladColors.surface,
+    borderRadius: GladRadii.md,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontFamily: GladFonts.medium,
+    fontSize: 14,
+    color: GladColors.fg,
+  },
+  textArea: { minHeight: 74, textAlignVertical: 'top' },
+  fieldLabel: { fontFamily: GladFonts.semibold, fontSize: 12, color: GladColors.fgMuted },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  selectChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: GladRadii.pill,
+    backgroundColor: GladColors.surface,
+  },
+  selectChipActive: { backgroundColor: GladColors.primary },
+  selectChipText: {
+    fontFamily: GladFonts.semibold,
+    fontSize: 12,
+    color: GladColors.fgMuted,
+    textTransform: 'capitalize',
+  },
+  selectChipTextActive: { color: '#FFFFFF' },
+  toggleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4 },
+  toggleText: { fontFamily: GladFonts.medium, fontSize: 13, color: GladColors.fg },
+  saveBtn: {
+    height: 48,
+    borderRadius: GladRadii.pill,
+    backgroundColor: GladColors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 4,
+  },
+  saveBtnText: { fontFamily: GladFonts.bold, fontSize: 14.5, color: '#FFFFFF' },
+  detailBadgesRow: {
+    flex: 1,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  detailCardBox: {
+    backgroundColor: GladColors.surface,
+    borderRadius: GladRadii.lg,
+    paddingHorizontal: 14,
+    paddingVertical: 4,
+  },
+  detailSummaryBox: {
+    backgroundColor: GladColors.surface,
+    borderRadius: GladRadii.lg,
+    padding: 14,
+  },
+  detailSummaryText: {
+    fontFamily: GladFonts.regular,
+    fontSize: 13.5,
+    lineHeight: 20,
+    color: GladColors.fgMuted,
+  },
+});

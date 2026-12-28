@@ -1,0 +1,637 @@
+import { Platform } from 'react-native';
+import Constants from 'expo-constants';
+import * as Device from 'expo-device';
+import { File, Paths } from 'expo-file-system';
+
+const RAW_API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:4002';
+const API_URL_STORAGE_KEY = 'glad_api_url_override_v1';
+
+function readPersistedApiUrl(): string | null {
+  try {
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        return window.localStorage.getItem(API_URL_STORAGE_KEY);
+      }
+      return null;
+    }
+    const file = new File(Paths.document, 'glad-api-url.txt');
+    if (file.exists) {
+      const value = file.textSync().trim();
+      return value || null;
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return null;
+}
+
+function writePersistedApiUrl(url: string | null): void {
+  try {
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        if (url) window.localStorage.setItem(API_URL_STORAGE_KEY, url);
+        else window.localStorage.removeItem(API_URL_STORAGE_KEY);
+      }
+      return;
+    }
+    const file = new File(Paths.document, 'glad-api-url.txt');
+    if (url) {
+      if (!file.exists) {
+        file.create({ intermediates: true, overwrite: true });
+      }
+      file.writeSync(url);
+    } else if (file.exists) {
+      file.delete();
+    }
+  } catch {
+    // Ignore storage write errors
+  }
+}
+
+let apiBaseUrlOverride: string | null = readPersistedApiUrl();
+
+function extractExpoHostIp(): string | null {
+  const hostUri =
+    Constants.expoConfig?.hostUri ??
+    (Constants as unknown as { manifest2?: { extra?: { expoClient?: { hostUri?: string } } } })
+      .manifest2?.extra?.expoClient?.hostUri ??
+    null;
+  if (!hostUri) return null;
+  const host = hostUri.split(':')[0]?.trim();
+  if (!host || host === 'localhost' || host === '127.0.0.1' || host.endsWith('.exp.direct')) {
+    return null;
+  }
+  return host;
+}
+
+export function normalizeApiUrl(input: string): string {
+  const trimmed = input.trim().replace(/\/+$/, '');
+  if (!trimmed) return getDefaultApiBaseUrl();
+  if (!/^https?:\/\//i.test(trimmed)) {
+    return `http://${trimmed}`;
+  }
+  return trimmed;
+}
+
+export function getDefaultApiBaseUrl(): string {
+  const raw = RAW_API_URL.trim().replace(/\/+$/, '');
+  const isLocalhost = raw.includes('localhost') || raw.includes('127.0.0.1');
+
+  if (isLocalhost) {
+    // When running via Expo Dev Client / Metro on a physical device on LAN,
+    // reuse Metro's host IP so the device reaches the API on the same machine.
+    const metroHost = extractExpoHostIp();
+    if (metroHost) {
+      return raw.replace(/localhost|127\.0\.0\.1/, metroHost);
+    }
+
+    // Android emulators (not physical phones) reach host localhost via 10.0.2.2
+    if (Platform.OS === 'android' && !Device.isDevice) {
+      return raw.replace(/localhost|127\.0\.0\.1/, '10.0.2.2');
+    }
+  }
+
+  return raw;
+}
+
+export function setApiBaseUrlOverride(url: string | null): void {
+  apiBaseUrlOverride = url ? normalizeApiUrl(url) : null;
+  writePersistedApiUrl(apiBaseUrlOverride);
+}
+
+export function getApiBaseUrlOverride(): string | null {
+  return apiBaseUrlOverride;
+}
+
+export function getApiBaseUrl(): string {
+  return apiBaseUrlOverride ?? getDefaultApiBaseUrl();
+}
+
+export type UserRole = 'founder' | 'client';
+
+export interface AppUser {
+  id: string;
+  email: string;
+  name: string;
+  role: UserRole;
+  title: string;
+  org_name: string;
+  status?: 'active' | 'busy' | 'away' | 'inactive';
+  focus_area?: string;
+  phone?: string;
+  open_tasks?: number;
+  project_count?: number;
+}
+
+export interface TaskItem {
+  id: string;
+  project_id: string | null;
+  project_name?: string | null;
+  title: string;
+  description: string;
+  status: 'todo' | 'in_progress' | 'in_review' | 'done';
+  priority: 'low' | 'medium' | 'high' | 'urgent';
+  assignee_id: string | null;
+  assignee_name: string;
+  due_date: string | null;
+  client_visible: boolean;
+  created_by_name: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DailyUpdateItem {
+  id: string;
+  author_id: string | null;
+  author_name: string;
+  author_role: string;
+  project_id: string | null;
+  project_name?: string | null;
+  update_date: string;
+  yesterday_summary: string;
+  today_plan: string;
+  blockers: string;
+  mood: 'on_track' | 'shipping' | 'blocked';
+  client_visible: boolean;
+  created_at: string;
+}
+
+export interface GithubRepoItem {
+  id: string;
+  org_name: string;
+  repo_name: string;
+  full_name: string;
+  html_url: string;
+  description: string;
+  visibility: string;
+  default_branch: string;
+  language: string;
+  open_issues_count: number;
+  open_prs_count: number;
+  last_commit_sha: string;
+  last_commit_message: string;
+  last_commit_author: string;
+  last_commit_at: string | null;
+  ci_status: 'passing' | 'failing' | 'running' | 'unknown';
+  ci_workflow_name: string;
+  ci_run_url: string | null;
+  linked_project_id: string | null;
+  linked_project_name?: string | null;
+  pushed_at: string | null;
+  synced_at: string;
+}
+
+export interface ProjectSummary {
+  id: string;
+  slug: string;
+  name: string;
+  client_org: string;
+  client_email: string;
+  tier: 'MVP Sprint' | 'Dedicated Build' | 'Full Lifecycle';
+  status: 'scoping' | 'prototype' | 'staging' | 'launched';
+  current_week: string;
+  staging_url: string | null;
+  prototype_url: string | null;
+  repo_url: string | null;
+  lead_partner_name: string;
+  summary: string;
+  github_repo_full_name?: string | null;
+  approved_gates?: number;
+  total_gates?: number;
+  open_feedback?: number;
+}
+
+export interface MilestoneItem {
+  id: string;
+  project_id: string;
+  gate_order: number;
+  phase_label: string;
+  title: string;
+  description: string;
+  status: 'pending' | 'in_review' | 'approved';
+  deliverable_url: string | null;
+  approved_by_name: string | null;
+  approved_at: string | null;
+}
+
+export interface FeedbackItem {
+  id: string;
+  project_id: string;
+  author_name: string;
+  kind: 'bug' | 'change' | 'question';
+  screen_ref: string;
+  title: string;
+  notes: string;
+  status: 'open' | 'in_progress' | 'resolved';
+  created_at: string;
+}
+
+export interface VaultItem {
+  id: string;
+  project_id: string;
+  label: string;
+  category: 'repo' | 'cloud' | 'docs' | 'warranty';
+  value_url: string | null;
+  completed: boolean;
+}
+
+export interface PartnerUpdate {
+  id: string;
+  project_id: string;
+  project_name?: string;
+  author_name: string;
+  author_role: string;
+  summary: string;
+  created_at: string;
+}
+
+export interface LeadItem {
+  id: string;
+  name: string;
+  email: string;
+  company: string;
+  budget_range: string;
+  desired_timeline: string;
+  project_description: string;
+  source: 'website_contact' | 'cal_booking' | 'mobile_app' | 'manual';
+  status: 'new' | 'contacted' | 'scoped' | 'won' | 'archived';
+  assigned_partner: string;
+  scope_notes: string;
+  sla_deadline_at: string;
+  created_at: string;
+}
+
+export interface ProductPulse {
+  id: string;
+  slug: string;
+  name: string;
+  category: string;
+  status: 'operational' | 'degraded';
+  uptime_label: string;
+  key_metric: string;
+  endpoint_url: string;
+  notes: string;
+  checked_at: string;
+}
+
+export interface FounderDashboardResponse {
+  role: 'founder';
+  metrics: {
+    activeProjects: number;
+    newLeads: number;
+    openFeedback: number;
+    openTasks?: number;
+    todayStandups?: number;
+    syncedRepos?: number;
+  };
+  urgentLeads: LeadItem[];
+  recentUpdates: PartnerUpdate[];
+  recentDailyUpdates?: DailyUpdateItem[];
+}
+
+export interface ClientDashboardResponse {
+  role: 'client';
+  projects: ProjectSummary[];
+  pendingReviews: {
+    id: string;
+    project_id: string;
+    project_name: string;
+    gate_order: number;
+    phase_label: string;
+    title: string;
+    status: 'pending' | 'in_review' | 'approved';
+    deliverable_url: string | null;
+  }[];
+  recentUpdates: PartnerUpdate[];
+  tasks?: TaskItem[];
+  recentDailyUpdates?: DailyUpdateItem[];
+}
+
+export type DashboardResponse = FounderDashboardResponse | ClientDashboardResponse;
+
+async function request<T>(
+  path: string,
+  options: RequestInit = {},
+  token?: string | null
+): Promise<T> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...((options.headers as Record<string, string>) ?? {}),
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const baseUrl = getApiBaseUrl();
+  let res: Response;
+  try {
+    res = await fetch(`${baseUrl}${path}`, {
+      ...options,
+      headers,
+    });
+  } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : 'Network error';
+    if (
+      rawMsg.includes('ConnectException') ||
+      rawMsg.includes('Network request failed') ||
+      rawMsg.includes('fetch failed') ||
+      rawMsg.includes('ECONNREFUSED')
+    ) {
+      throw new Error(`Cannot reach API server at ${baseUrl}`);
+    }
+    throw new Error(rawMsg);
+  }
+
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(json.error || `Request failed (${res.status})`);
+  }
+  return json as T;
+}
+
+export const gladApi = {
+  health: () => request<{ status: string; db: boolean }>('/health'),
+  getAccounts: () => request<{ accounts: AppUser[] }>('/api/auth/accounts'),
+  login: (email: string) =>
+    request<{ token: string; user: AppUser }>('/api/auth/session', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    }),
+  me: (token: string) =>
+    request<{ user: { userId: string; email: string; role: UserRole } }>(
+      '/api/auth/me',
+      {},
+      token
+    ),
+  getDashboard: (token: string) =>
+    request<DashboardResponse>('/api/dashboard', {}, token),
+  getProjects: (token: string) =>
+    request<{ projects: ProjectSummary[] }>('/api/projects', {}, token),
+  getProjectDetail: (id: string, token: string) =>
+    request<{
+      project: ProjectSummary;
+      milestones: MilestoneItem[];
+      feedback: FeedbackItem[];
+      vault: VaultItem[];
+      updates: PartnerUpdate[];
+      tasks?: TaskItem[];
+      dailyUpdates?: DailyUpdateItem[];
+      linkedRepo?: GithubRepoItem | null;
+    }>(`/api/projects/${id}`, {}, token),
+  createProject: (
+    payload: {
+      name: string;
+      clientOrg: string;
+      clientEmail: string;
+      tier?: 'MVP Sprint' | 'Dedicated Build' | 'Full Lifecycle';
+      status?: 'scoping' | 'prototype' | 'staging' | 'launched';
+      currentWeek?: string;
+      leadPartnerName?: string;
+      summary?: string;
+      repoUrl?: string;
+      stagingUrl?: string;
+    },
+    token: string
+  ) =>
+    request<{ project: ProjectSummary }>(
+      '/api/projects',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    ),
+  updateProject: (
+    id: string,
+    payload: {
+      status?: ProjectSummary['status'];
+      currentWeek?: string;
+      leadPartnerName?: string;
+      stagingUrl?: string | null;
+      prototypeUrl?: string | null;
+      repoUrl?: string | null;
+      summary?: string;
+    },
+    token: string
+  ) =>
+    request<{ project: ProjectSummary }>(
+      `/api/projects/${id}`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+      token
+    ),
+  updateMilestoneStatus: (
+    id: string,
+    status: 'pending' | 'in_review' | 'approved',
+    token: string
+  ) =>
+    request<{ milestone: MilestoneItem }>(
+      `/api/milestones/${id}/status`,
+      { method: 'PATCH', body: JSON.stringify({ status }) },
+      token
+    ),
+  postUpdate: (projectId: string, summary: string, token: string) =>
+    request<{ update: PartnerUpdate }>(
+      `/api/projects/${projectId}/updates`,
+      { method: 'POST', body: JSON.stringify({ summary }) },
+      token
+    ),
+  createFeedback: (
+    projectId: string,
+    payload: {
+      kind: 'bug' | 'change' | 'question';
+      screenRef: string;
+      title: string;
+      notes: string;
+    },
+    token: string
+  ) =>
+    request<{ feedback: FeedbackItem }>(
+      `/api/projects/${projectId}/feedback`,
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    ),
+  updateFeedbackStatus: (
+    feedbackId: string,
+    status: 'open' | 'in_progress' | 'resolved',
+    token: string
+  ) =>
+    request<{ feedback: FeedbackItem }>(
+      `/api/feedback/${feedbackId}/status`,
+      { method: 'PATCH', body: JSON.stringify({ status }) },
+      token
+    ),
+  toggleVaultItem: (vaultId: string, token: string) =>
+    request<{ vaultItem: VaultItem }>(
+      `/api/vault/${vaultId}/toggle`,
+      { method: 'PATCH', body: '{}' },
+      token
+    ),
+  getLeads: (token: string) =>
+    request<{ leads: LeadItem[] }>('/api/leads', {}, token),
+  createLead: (payload: {
+    name: string;
+    email: string;
+    company?: string;
+    budgetRange?: string;
+    desiredTimeline?: string;
+    projectDescription: string;
+    source?: 'website_contact' | 'cal_booking' | 'mobile_app' | 'manual';
+  }) =>
+    request<{ lead: LeadItem }>('/api/leads', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateLead: (
+    leadId: string,
+    payload: {
+      status?: LeadItem['status'];
+      assignedPartner?: string;
+      scopeNotes?: string;
+    },
+    token: string
+  ) =>
+    request<{ lead: LeadItem }>(
+      `/api/leads/${leadId}`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+      token
+    ),
+  getProductPulses: (token: string) =>
+    request<{ pulses: ProductPulse[] }>('/api/products/pulse', {}, token),
+  pingProduct: (slug: string, token: string) =>
+    request<{ pulse: ProductPulse }>(
+      `/api/products/${slug}/ping`,
+      { method: 'POST', body: '{}' },
+      token
+    ),
+  getUsers: (token: string) =>
+    request<{ users: AppUser[] }>('/api/users', {}, token),
+  createUser: (
+    payload: {
+      email: string;
+      name: string;
+      role: UserRole;
+      title?: string;
+      orgName?: string;
+      status?: 'active' | 'busy' | 'away' | 'inactive';
+      focusArea?: string;
+      phone?: string;
+    },
+    token: string
+  ) =>
+    request<{ user: AppUser }>(
+      '/api/users',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    ),
+  updateUser: (
+    userId: string,
+    payload: {
+      name?: string;
+      title?: string;
+      orgName?: string;
+      status?: 'active' | 'busy' | 'away' | 'inactive';
+      focusArea?: string;
+      phone?: string;
+    },
+    token: string
+  ) =>
+    request<{ user: AppUser }>(
+      `/api/users/${userId}`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+      token
+    ),
+  getTasks: (
+    token: string,
+    filters?: { status?: string; projectId?: string; assigneeId?: string }
+  ) => {
+    const qs = new URLSearchParams();
+    if (filters?.status) qs.set('status', filters.status);
+    if (filters?.projectId) qs.set('projectId', filters.projectId);
+    if (filters?.assigneeId) qs.set('assigneeId', filters.assigneeId);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<{ tasks: TaskItem[] }>(`/api/tasks${suffix}`, {}, token);
+  },
+  createTask: (
+    payload: {
+      projectId?: string | null;
+      title: string;
+      description?: string;
+      status?: TaskItem['status'];
+      priority?: TaskItem['priority'];
+      assigneeId?: string | null;
+      dueDate?: string | null;
+      clientVisible?: boolean;
+    },
+    token: string
+  ) =>
+    request<{ task: TaskItem }>(
+      '/api/tasks',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    ),
+  updateTask: (
+    taskId: string,
+    payload: {
+      title?: string;
+      description?: string;
+      status?: TaskItem['status'];
+      priority?: TaskItem['priority'];
+      assigneeId?: string | null;
+      projectId?: string | null;
+      clientVisible?: boolean;
+    },
+    token: string
+  ) =>
+    request<{ task: TaskItem }>(
+      `/api/tasks/${taskId}`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+      token
+    ),
+  deleteTask: (taskId: string, token: string) =>
+    request<{ deleted: boolean; id: string }>(
+      `/api/tasks/${taskId}`,
+      { method: 'DELETE' },
+      token
+    ),
+  getDailyUpdates: (token: string) =>
+    request<{ updates: DailyUpdateItem[] }>('/api/daily-updates', {}, token),
+  createDailyUpdate: (
+    payload: {
+      projectId?: string | null;
+      yesterdaySummary?: string;
+      todayPlan: string;
+      blockers?: string;
+      mood?: DailyUpdateItem['mood'];
+      clientVisible?: boolean;
+    },
+    token: string
+  ) =>
+    request<{ update: DailyUpdateItem }>(
+      '/api/daily-updates',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    ),
+  deleteDailyUpdate: (updateId: string, token: string) =>
+    request<{ deleted: boolean; id: string }>(
+      `/api/daily-updates/${updateId}`,
+      { method: 'DELETE' },
+      token
+    ),
+  getGithubRepos: (token: string) =>
+    request<{ org: string; hasToken: boolean; repos: GithubRepoItem[] }>(
+      '/api/github/repos',
+      {},
+      token
+    ),
+  syncGithubRepos: (token: string) =>
+    request<{
+      org: string;
+      hasToken: boolean;
+      syncedCount: number;
+      warning: string | null;
+      repos: GithubRepoItem[];
+    }>('/api/github/sync', { method: 'POST', body: '{}' }, token),
+  linkGithubRepo: (repoId: string, projectId: string | null, token: string) =>
+    request<{ repo: GithubRepoItem }>(
+      `/api/github/repos/${repoId}/link`,
+      { method: 'PATCH', body: JSON.stringify({ projectId }) },
+      token
+    ),
+};

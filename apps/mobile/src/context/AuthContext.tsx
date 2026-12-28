@@ -1,0 +1,202 @@
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { Platform } from 'react-native';
+import { File, Paths } from 'expo-file-system';
+import {
+  AppUser,
+  getApiBaseUrl,
+  gladApi,
+  setApiBaseUrlOverride,
+} from '@/lib/api';
+
+interface StoredSession {
+  token: string;
+  user: AppUser;
+}
+
+interface AuthContextValue {
+  user: AppUser | null;
+  token: string | null;
+  accounts: AppUser[];
+  isReady: boolean;
+  isConnected: boolean;
+  apiBaseUrl: string;
+  error: string | null;
+  signIn: (email: string) => Promise<void>;
+  signOut: () => void;
+  refreshAccounts: () => Promise<boolean>;
+  updateApiUrl: (url: string | null) => Promise<boolean>;
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+const STORAGE_KEY = 'glad_app_session_v1';
+const SESSION_FILE_NAME = 'glad-session-v1.json';
+
+function readStoredSession(): StoredSession | null {
+  try {
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        const raw = window.localStorage.getItem(STORAGE_KEY);
+        if (!raw) return null;
+        return JSON.parse(raw) as StoredSession;
+      }
+      return null;
+    }
+    const file = new File(Paths.document, SESSION_FILE_NAME);
+    if (!file.exists) return null;
+    const raw = file.textSync().trim();
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StoredSession;
+    if (!parsed?.token || !parsed?.user?.email) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredSession(data: StoredSession | null) {
+  try {
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        if (data) window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+        else window.localStorage.removeItem(STORAGE_KEY);
+      }
+      return;
+    }
+    const file = new File(Paths.document, SESSION_FILE_NAME);
+    if (data) {
+      if (!file.exists) {
+        file.create({ intermediates: true, overwrite: true });
+      }
+      file.writeSync(JSON.stringify(data));
+    } else if (file.exists) {
+      file.delete();
+    }
+  } catch {
+    // Ignore filesystem errors
+  }
+}
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [initialSession] = useState<StoredSession | null>(() => readStoredSession());
+  const [user, setUser] = useState<AppUser | null>(() => initialSession?.user ?? null);
+  const [token, setToken] = useState<string | null>(() => initialSession?.token ?? null);
+  const [accounts, setAccounts] = useState<AppUser[]>([]);
+  const [isReady, setIsReady] = useState(() => initialSession !== null);
+  const [isConnected, setIsConnected] = useState(false);
+  const [apiBaseUrl, setApiBaseUrl] = useState(() => getApiBaseUrl());
+  const [error, setError] = useState<string | null>(null);
+
+  const refreshAccounts = useCallback(async (): Promise<boolean> => {
+    const currentUrl = getApiBaseUrl();
+    try {
+      const res = await gladApi.getAccounts();
+      setApiBaseUrl(currentUrl);
+      setAccounts(res.accounts);
+      setIsConnected(true);
+      setError(null);
+      return true;
+    } catch (err) {
+      setApiBaseUrl(currentUrl);
+      setIsConnected(false);
+      setError(err instanceof Error ? err.message : 'Unable to reach GLAD API');
+      return false;
+    }
+  }, []);
+
+  const updateApiUrl = useCallback(
+    async (url: string | null): Promise<boolean> => {
+      setApiBaseUrlOverride(url);
+      return refreshAccounts();
+    },
+    [refreshAccounts]
+  );
+
+  useEffect(() => {
+    let active = true;
+    const currentUrl = getApiBaseUrl();
+
+    gladApi
+      .getAccounts()
+      .then(async (res) => {
+        if (!active) return;
+        setApiBaseUrl(currentUrl);
+        setAccounts(res.accounts);
+        setIsConnected(true);
+        setError(null);
+
+        // If a stored session exists, ensure the token is still valid or silently renew it
+        if (initialSession) {
+          try {
+            await gladApi.me(initialSession.token);
+          } catch {
+            try {
+              const renewed = await gladApi.login(initialSession.user.email);
+              if (!active) return;
+              setUser(renewed.user);
+              setToken(renewed.token);
+              writeStoredSession({ token: renewed.token, user: renewed.user });
+            } catch {
+              // Keep existing local session unless the user explicitly signs out
+            }
+          }
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        setApiBaseUrl(currentUrl);
+        setIsConnected(false);
+        setError(err instanceof Error ? err.message : 'Unable to reach GLAD API');
+      })
+      .finally(() => {
+        if (active) setIsReady(true);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [initialSession]);
+
+  const signIn = useCallback(async (email: string) => {
+    const res = await gladApi.login(email);
+    setUser(res.user);
+    setToken(res.token);
+    setIsConnected(true);
+    setError(null);
+    writeStoredSession({ token: res.token, user: res.user });
+  }, []);
+
+  const signOut = useCallback(() => {
+    setUser(null);
+    setToken(null);
+    writeStoredSession(null);
+  }, []);
+
+  return (
+    <AuthContext.Provider
+      value={{
+        user,
+        token,
+        accounts,
+        isReady,
+        isConnected,
+        apiBaseUrl,
+        error,
+        signIn,
+        signOut,
+        refreshAccounts,
+        updateApiUrl,
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext);
+  if (!ctx) {
+    throw new Error('useAuth must be used inside AuthProvider');
+  }
+  return ctx;
+}

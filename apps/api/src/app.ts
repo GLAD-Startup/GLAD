@@ -1,0 +1,1262 @@
+import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
+import cors from '@fastify/cors';
+import { z } from 'zod';
+import { pool } from './db/pool.js';
+import {
+  getGithubConfig,
+  listCachedGithubRepos,
+  syncGithubOrgRepos,
+} from './github.js';
+import {
+  signSessionToken,
+  verifySessionToken,
+  type SessionPayload,
+} from './auth.js';
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    session?: SessionPayload;
+  }
+}
+
+function extractSession(req: FastifyRequest): SessionPayload | null {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
+  return verifySessionToken(authHeader.slice(7).trim());
+}
+
+export function buildApp(): FastifyInstance {
+  const app = Fastify({ logger: false });
+
+  app.register(cors, { origin: true });
+
+  app.get('/health', async () => {
+    const res = await pool.query('SELECT 1 AS ok');
+    return { status: 'ok', db: res.rows[0]?.ok === 1 };
+  });
+
+  // List available demo/team accounts & sign in by email (dev/demo friendly; replace with magic link/OTP before prod)
+  app.get('/api/auth/accounts', async () => {
+    const res = await pool.query(
+      `SELECT id, email, name, role, title, org_name FROM users ORDER BY CASE WHEN role = 'founder' THEN 0 ELSE 1 END, name ASC`
+    );
+    return { accounts: res.rows };
+  });
+
+  app.post('/api/auth/session', async (req, reply) => {
+    const body = z
+      .object({
+        email: z.string().email(),
+      })
+      .safeParse(req.body);
+
+    if (!body.success) {
+      return reply.status(400).send({ error: 'Valid email is required' });
+    }
+
+    const res = await pool.query(
+      `SELECT id, email, name, role, title, org_name FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1`,
+      [body.data.email]
+    );
+
+    if (res.rowCount === 0) {
+      return reply.status(404).send({ error: 'Account not found' });
+    }
+
+    const user = res.rows[0];
+    const token = signSessionToken({
+      userId: user.id,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+      orgName: user.org_name,
+    });
+
+    return { token, user };
+  });
+
+  app.get('/api/auth/me', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+    return { user: session };
+  });
+
+  // Cockpit Dashboard Summary
+  app.get('/api/dashboard', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+
+    if (session.role === 'founder') {
+      const [
+        projCount,
+        newLeadsCount,
+        openFeedbackCount,
+        openTasksCount,
+        todayStandupsCount,
+        reposCount,
+        urgentLeads,
+        updates,
+        recentDaily,
+      ] = await Promise.all([
+        pool.query(`SELECT COUNT(*)::int AS cnt FROM projects`),
+        pool.query(`SELECT COUNT(*)::int AS cnt FROM leads WHERE status = 'new'`),
+        pool.query(`SELECT COUNT(*)::int AS cnt FROM feedback_items WHERE status <> 'resolved'`),
+        pool.query(`SELECT COUNT(*)::int AS cnt FROM tasks WHERE status <> 'done'`),
+        pool.query(`SELECT COUNT(*)::int AS cnt FROM daily_updates WHERE update_date = CURRENT_DATE`),
+        pool.query(`SELECT COUNT(*)::int AS cnt FROM github_repos`),
+        pool.query(
+          `SELECT id, name, email, company, budget_range, desired_timeline, source, status, assigned_partner, sla_deadline_at, created_at
+           FROM leads
+           WHERE status IN ('new', 'contacted')
+           ORDER BY sla_deadline_at ASC
+           LIMIT 4`
+        ),
+        pool.query(
+          `SELECT u.id, u.project_id, p.name AS project_name, u.author_name, u.author_role, u.summary, u.created_at
+           FROM partner_updates u
+           JOIN projects p ON p.id = u.project_id
+           ORDER BY u.created_at DESC
+           LIMIT 4`
+        ),
+        pool.query(
+          `SELECT d.*, p.name AS project_name
+           FROM daily_updates d
+           LEFT JOIN projects p ON p.id = d.project_id
+           ORDER BY d.update_date DESC, d.created_at DESC
+           LIMIT 3`
+        ),
+      ]);
+
+      return {
+        role: 'founder',
+        metrics: {
+          activeProjects: projCount.rows[0].cnt,
+          newLeads: newLeadsCount.rows[0].cnt,
+          openFeedback: openFeedbackCount.rows[0].cnt,
+          openTasks: openTasksCount.rows[0].cnt,
+          todayStandups: todayStandupsCount.rows[0].cnt,
+          syncedRepos: reposCount.rows[0].cnt,
+        },
+        urgentLeads: urgentLeads.rows,
+        recentUpdates: updates.rows,
+        recentDailyUpdates: recentDaily.rows,
+      };
+    }
+
+    const clientProjects = await pool.query(
+      `SELECT id, slug, name, client_org, tier, status, current_week, staging_url, prototype_url, lead_partner_name
+       FROM projects
+       WHERE LOWER(client_email) = LOWER($1)
+       ORDER BY created_at DESC`,
+      [session.email]
+    );
+
+    const projectIds = clientProjects.rows.map((p) => p.id);
+    const updates =
+      projectIds.length > 0
+        ? await pool.query(
+            `SELECT u.id, u.project_id, p.name AS project_name, u.author_name, u.author_role, u.summary, u.created_at
+             FROM partner_updates u
+             JOIN projects p ON p.id = u.project_id
+             WHERE u.project_id = ANY($1::uuid[])
+             ORDER BY u.created_at DESC
+             LIMIT 4`,
+            [projectIds]
+          )
+        : { rows: [] };
+
+    const reviewGates =
+      projectIds.length > 0
+        ? await pool.query(
+            `SELECT m.id, m.project_id, p.name AS project_name, m.gate_order, m.phase_label, m.title, m.status, m.deliverable_url
+             FROM milestones m
+             JOIN projects p ON p.id = m.project_id
+             WHERE m.project_id = ANY($1::uuid[]) AND m.status = 'in_review'
+             ORDER BY m.gate_order ASC`,
+            [projectIds]
+          )
+        : { rows: [] };
+
+    const [clientTasks, clientDailyUpdates] =
+      projectIds.length > 0
+        ? await Promise.all([
+            pool.query(
+              `SELECT t.*, p.name AS project_name
+               FROM tasks t
+               LEFT JOIN projects p ON p.id = t.project_id
+               WHERE t.project_id = ANY($1::uuid[]) AND t.client_visible = TRUE
+               ORDER BY CASE WHEN t.status = 'done' THEN 1 ELSE 0 END, t.created_at DESC
+               LIMIT 6`,
+              [projectIds]
+            ),
+            pool.query(
+              `SELECT d.*, p.name AS project_name
+               FROM daily_updates d
+               LEFT JOIN projects p ON p.id = d.project_id
+               WHERE d.client_visible = TRUE AND (d.project_id = ANY($1::uuid[]) OR d.project_id IS NULL)
+               ORDER BY d.update_date DESC, d.created_at DESC
+               LIMIT 4`,
+              [projectIds]
+            ),
+          ])
+        : [{ rows: [] }, { rows: [] }];
+
+    return {
+      role: 'client',
+      projects: clientProjects.rows,
+      pendingReviews: reviewGates.rows,
+      recentUpdates: updates.rows,
+      tasks: clientTasks.rows,
+      recentDailyUpdates: clientDailyUpdates.rows,
+    };
+  });
+
+  // Projects list (scoped by role)
+  app.get('/api/projects', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+
+    const res =
+      session.role === 'founder'
+        ? await pool.query(
+            `SELECT p.*,
+              (SELECT COUNT(*)::int FROM milestones m WHERE m.project_id = p.id AND m.status = 'approved') AS approved_gates,
+              (SELECT COUNT(*)::int FROM milestones m WHERE m.project_id = p.id) AS total_gates,
+              (SELECT COUNT(*)::int FROM feedback_items f WHERE f.project_id = p.id AND f.status <> 'resolved') AS open_feedback
+             FROM projects p
+             ORDER BY p.created_at DESC`
+          )
+        : await pool.query(
+            `SELECT p.*,
+              (SELECT COUNT(*)::int FROM milestones m WHERE m.project_id = p.id AND m.status = 'approved') AS approved_gates,
+              (SELECT COUNT(*)::int FROM milestones m WHERE m.project_id = p.id) AS total_gates,
+              (SELECT COUNT(*)::int FROM feedback_items f WHERE f.project_id = p.id AND f.status <> 'resolved') AS open_feedback
+             FROM projects p
+             WHERE LOWER(p.client_email) = LOWER($1)
+             ORDER BY p.created_at DESC`,
+            [session.email]
+          );
+
+    return { projects: res.rows };
+  });
+
+  // Project Detail (milestones + feedback + IP vault + partner updates)
+  app.get('/api/projects/:id', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+
+    const { id } = req.params as { id: string };
+    const projRes = await pool.query(
+      `SELECT * FROM projects WHERE id::text = $1 OR slug = $1 LIMIT 1`,
+      [id]
+    );
+    if (projRes.rowCount === 0) {
+      return reply.status(404).send({ error: 'Project not found' });
+    }
+    const project = projRes.rows[0];
+    if (
+      session.role !== 'founder' &&
+      project.client_email.toLowerCase() !== session.email.toLowerCase()
+    ) {
+      return reply.status(403).send({ error: 'Forbidden' });
+    }
+
+    const [milestones, feedback, vault, updates, tasks, dailyUpdates, linkedRepo] =
+      await Promise.all([
+        pool.query(
+          `SELECT * FROM milestones WHERE project_id = $1 ORDER BY gate_order ASC`,
+          [project.id]
+        ),
+        pool.query(
+          `SELECT * FROM feedback_items WHERE project_id = $1 ORDER BY CASE WHEN status = 'open' THEN 0 WHEN status = 'in_progress' THEN 1 ELSE 2 END, created_at DESC`,
+          [project.id]
+        ),
+        pool.query(
+          `SELECT * FROM vault_items WHERE project_id = $1 ORDER BY label ASC`,
+          [project.id]
+        ),
+        pool.query(
+          `SELECT * FROM partner_updates WHERE project_id = $1 ORDER BY created_at DESC`,
+          [project.id]
+        ),
+        pool.query(
+          session.role === 'founder'
+            ? `SELECT * FROM tasks WHERE project_id = $1 ORDER BY CASE WHEN status = 'done' THEN 1 ELSE 0 END, created_at DESC`
+            : `SELECT * FROM tasks WHERE project_id = $1 AND client_visible = TRUE ORDER BY CASE WHEN status = 'done' THEN 1 ELSE 0 END, created_at DESC`,
+          [project.id]
+        ),
+        pool.query(
+          session.role === 'founder'
+            ? `SELECT * FROM daily_updates WHERE project_id = $1 ORDER BY update_date DESC, created_at DESC`
+            : `SELECT * FROM daily_updates WHERE project_id = $1 AND client_visible = TRUE ORDER BY update_date DESC, created_at DESC`,
+          [project.id]
+        ),
+        session.role === 'founder'
+          ? pool.query(
+              `SELECT * FROM github_repos WHERE linked_project_id = $1 OR full_name = $2 LIMIT 1`,
+              [project.id, project.github_repo_full_name ?? '']
+            )
+          : Promise.resolve({ rows: [] }),
+      ]);
+
+    return {
+      project,
+      milestones: milestones.rows,
+      feedback: feedback.rows,
+      vault: vault.rows,
+      updates: updates.rows,
+      tasks: tasks.rows,
+      dailyUpdates: dailyUpdates.rows,
+      linkedRepo: linkedRepo.rows[0] ?? null,
+    };
+  });
+
+  // Create or update a project (founder only)
+  app.post('/api/projects', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+    if (session.role !== 'founder') {
+      return reply.status(403).send({ error: 'Founder access required' });
+    }
+
+    const body = z
+      .object({
+        name: z.string().min(2).max(120),
+        clientOrg: z.string().min(2).max(120),
+        clientEmail: z.string().email(),
+        tier: z.enum(['MVP Sprint', 'Dedicated Build', 'Full Lifecycle']).default('Dedicated Build'),
+        status: z.enum(['scoping', 'prototype', 'staging', 'launched']).default('scoping'),
+        currentWeek: z.string().max(40).default('Week 01'),
+        leadPartnerName: z.string().max(100).default(session.name),
+        summary: z.string().max(1000).default(''),
+        repoUrl: z.string().max(500).optional(),
+        stagingUrl: z.string().max(500).optional(),
+      })
+      .safeParse(req.body);
+
+    if (!body.success) {
+      return reply.status(400).send({ error: 'Invalid project payload' });
+    }
+
+    const baseSlug = body.data.name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 48);
+    const slug = `${baseSlug || 'project'}-${Date.now().toString(36).slice(-4)}`;
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const projRes = await client.query(
+        `INSERT INTO projects (slug, name, client_org, client_email, tier, status, current_week, staging_url, repo_url, lead_partner_name, summary)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+         RETURNING *`,
+        [
+          slug,
+          body.data.name.trim(),
+          body.data.clientOrg.trim(),
+          body.data.clientEmail.trim().toLowerCase(),
+          body.data.tier,
+          body.data.status,
+          body.data.currentWeek.trim(),
+          body.data.stagingUrl?.trim() || null,
+          body.data.repoUrl?.trim() || null,
+          body.data.leadPartnerName.trim(),
+          body.data.summary.trim(),
+        ]
+      );
+      const project = projRes.rows[0];
+
+      const defaultGates = [
+        [1, 'Week 01', 'Product Scope & Technical Blueprint', 'Signed written brief and PostgreSQL schema.'],
+        [2, 'Week 02', 'Interactive Clickable Prototype', 'Full mobile & web UI flow sign-off.'],
+        [3, 'Week 03+', 'Live Working Staging Build', 'Multi-role APIs & live staging preview.'],
+        [4, 'Launch + 30d', '100% IP Transfer & 30-Day Warranty', 'GitHub ownership, cloud handover, and 30-day warranty.'],
+      ] as const;
+
+      for (const [order, phase, title, desc] of defaultGates) {
+        await client.query(
+          `INSERT INTO milestones (project_id, gate_order, phase_label, title, description)
+           VALUES ($1, $2, $3, $4, $5)`,
+          [project.id, order, phase, title, desc]
+        );
+      }
+
+      const defaultVault = [
+        ['GitHub Repository Ownership & Branch Protections', 'repo', body.data.repoUrl?.trim() || null],
+        ['PostgreSQL / Cloud Credentials Under Client Org', 'cloud', null],
+        ['Architecture Diagrams & API Runbook', 'docs', null],
+        ['30-Day Post-Launch SOW Bug Warranty Active', 'warranty', null],
+      ] as const;
+
+      for (const [label, category, url] of defaultVault) {
+        await client.query(
+          `INSERT INTO vault_items (project_id, label, category, value_url)
+           VALUES ($1, $2, $3, $4)`,
+          [project.id, label, category, url]
+        );
+      }
+
+      await client.query('COMMIT');
+      return reply.status(201).send({ project });
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+  });
+
+  app.patch('/api/projects/:id', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+    if (session.role !== 'founder') {
+      return reply.status(403).send({ error: 'Founder access required' });
+    }
+
+    const { id } = req.params as { id: string };
+    const body = z
+      .object({
+        status: z.enum(['scoping', 'prototype', 'staging', 'launched']).optional(),
+        currentWeek: z.string().max(40).optional(),
+        leadPartnerName: z.string().max(100).optional(),
+        stagingUrl: z.string().max(500).nullable().optional(),
+        prototypeUrl: z.string().max(500).nullable().optional(),
+        repoUrl: z.string().max(500).nullable().optional(),
+        summary: z.string().max(1000).optional(),
+      })
+      .safeParse(req.body);
+
+    if (!body.success) {
+      return reply.status(400).send({ error: 'Invalid project update payload' });
+    }
+
+    const existing = await pool.query(`SELECT * FROM projects WHERE id = $1`, [id]);
+    if (existing.rowCount === 0) {
+      return reply.status(404).send({ error: 'Project not found' });
+    }
+    const row = existing.rows[0];
+
+    const upd = await pool.query(
+      `UPDATE projects
+       SET status = $1,
+           current_week = $2,
+           lead_partner_name = $3,
+           staging_url = $4,
+           prototype_url = $5,
+           repo_url = $6,
+           summary = $7
+       WHERE id = $8
+       RETURNING *`,
+      [
+        body.data.status ?? row.status,
+        body.data.currentWeek ?? row.current_week,
+        body.data.leadPartnerName ?? row.lead_partner_name,
+        body.data.stagingUrl !== undefined ? body.data.stagingUrl : row.staging_url,
+        body.data.prototypeUrl !== undefined ? body.data.prototypeUrl : row.prototype_url,
+        body.data.repoUrl !== undefined ? body.data.repoUrl : row.repo_url,
+        body.data.summary ?? row.summary,
+        id,
+      ]
+    );
+    return { project: upd.rows[0] };
+  });
+
+  // Approve or move milestone status
+  app.patch('/api/milestones/:id/status', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+
+    const { id } = req.params as { id: string };
+    const body = z
+      .object({
+        status: z.enum(['pending', 'in_review', 'approved']),
+      })
+      .safeParse(req.body);
+
+    if (!body.success) {
+      return reply.status(400).send({ error: 'Invalid status' });
+    }
+
+    const mRes = await pool.query(
+      `SELECT m.*, p.client_email FROM milestones m JOIN projects p ON p.id = m.project_id WHERE m.id = $1`,
+      [id]
+    );
+    if (mRes.rowCount === 0) {
+      return reply.status(404).send({ error: 'Milestone not found' });
+    }
+    const existing = mRes.rows[0];
+    if (
+      session.role !== 'founder' &&
+      existing.client_email.toLowerCase() !== session.email.toLowerCase()
+    ) {
+      return reply.status(403).send({ error: 'Forbidden' });
+    }
+
+    const nextStatus = body.data.status;
+    const updRes = await pool.query(
+      `UPDATE milestones
+       SET status = $1,
+           approved_by_name = CASE WHEN $1 = 'approved' THEN $2 ELSE NULL END,
+           approved_at = CASE WHEN $1 = 'approved' THEN NOW() ELSE NULL END,
+           updated_at = NOW()
+       WHERE id = $3
+       RETURNING *`,
+      [nextStatus, session.name, id]
+    );
+
+    return { milestone: updRes.rows[0] };
+  });
+
+  // Post a partner sprint/staging update (founder only)
+  app.post('/api/projects/:id/updates', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+    if (session.role !== 'founder') {
+      return reply.status(403).send({ error: 'Only founders can post updates' });
+    }
+
+    const { id } = req.params as { id: string };
+    const body = z
+      .object({
+        summary: z.string().min(4).max(800),
+      })
+      .safeParse(req.body);
+
+    if (!body.success) {
+      return reply.status(400).send({ error: 'Update summary is required' });
+    }
+
+    const uRes = await pool.query(
+      `SELECT title FROM users WHERE id = $1`,
+      [session.userId]
+    );
+    const authorRole = uRes.rows[0]?.title || 'Partner';
+
+    const ins = await pool.query(
+      `INSERT INTO partner_updates (project_id, author_name, author_role, summary)
+       VALUES ($1, $2, $3, $4)
+       RETURNING *`,
+      [id, session.name, authorRole, body.data.summary.trim()]
+    );
+
+    return reply.status(201).send({ update: ins.rows[0] });
+  });
+
+  // Submit feedback / QA item on a project
+  app.post('/api/projects/:id/feedback', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+
+    const { id } = req.params as { id: string };
+    const body = z
+      .object({
+        kind: z.enum(['bug', 'change', 'question']).default('bug'),
+        screenRef: z.string().max(120).default('General'),
+        title: z.string().min(3).max(160),
+        notes: z.string().max(1200).default(''),
+        screenshotUrl: z.string().max(1000).optional(),
+      })
+      .safeParse(req.body);
+
+    if (!body.success) {
+      return reply.status(400).send({ error: 'Feedback title is required' });
+    }
+
+    const projRes = await pool.query(
+      `SELECT id, client_email FROM projects WHERE id = $1`,
+      [id]
+    );
+    if (projRes.rowCount === 0) {
+      return reply.status(404).send({ error: 'Project not found' });
+    }
+    if (
+      session.role !== 'founder' &&
+      projRes.rows[0].client_email.toLowerCase() !== session.email.toLowerCase()
+    ) {
+      return reply.status(403).send({ error: 'Forbidden' });
+    }
+
+    const ins = await pool.query(
+      `INSERT INTO feedback_items (project_id, author_id, author_name, kind, screen_ref, title, notes, screenshot_url)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       RETURNING *`,
+      [
+        id,
+        session.userId,
+        session.name,
+        body.data.kind,
+        body.data.screenRef.trim() || 'General',
+        body.data.title.trim(),
+        body.data.notes.trim(),
+        body.data.screenshotUrl ?? null,
+      ]
+    );
+
+    return reply.status(201).send({ feedback: ins.rows[0] });
+  });
+
+  app.patch('/api/feedback/:id/status', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+
+    const { id } = req.params as { id: string };
+    const body = z
+      .object({
+        status: z.enum(['open', 'in_progress', 'resolved']),
+      })
+      .safeParse(req.body);
+
+    if (!body.success) {
+      return reply.status(400).send({ error: 'Invalid feedback status' });
+    }
+
+    const existing = await pool.query(
+      `SELECT f.id, p.client_email FROM feedback_items f JOIN projects p ON p.id = f.project_id WHERE f.id = $1`,
+      [id]
+    );
+    if (existing.rowCount === 0) {
+      return reply.status(404).send({ error: 'Feedback not found' });
+    }
+    if (
+      session.role !== 'founder' &&
+      existing.rows[0].client_email.toLowerCase() !== session.email.toLowerCase()
+    ) {
+      return reply.status(403).send({ error: 'Forbidden' });
+    }
+
+    const upd = await pool.query(
+      `UPDATE feedback_items SET status = $1 WHERE id = $2 RETURNING *`,
+      [body.data.status, id]
+    );
+    return { feedback: upd.rows[0] };
+  });
+
+  // Toggle Handover / IP Vault checklist item (founder only)
+  app.patch('/api/vault/:id/toggle', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+    if (session.role !== 'founder') {
+      return reply.status(403).send({ error: 'Only founders update handover status' });
+    }
+
+    const { id } = req.params as { id: string };
+    const upd = await pool.query(
+      `UPDATE vault_items SET completed = NOT completed, updated_at = NOW() WHERE id = $1 RETURNING *`,
+      [id]
+    );
+    if (upd.rowCount === 0) {
+      return reply.status(404).send({ error: 'Vault item not found' });
+    }
+    return { vaultItem: upd.rows[0] };
+  });
+
+  // Leads — Founder list + open POST ingest (used by website /contact, Cal webhooks, and mobile client scope requests)
+  app.get('/api/leads', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+    if (session.role !== 'founder') {
+      return reply.status(403).send({ error: 'Founder access required' });
+    }
+
+    const res = await pool.query(
+      `SELECT * FROM leads ORDER BY CASE WHEN status = 'new' THEN 0 WHEN status = 'contacted' THEN 1 WHEN status = 'scoped' THEN 2 WHEN status = 'won' THEN 3 ELSE 4 END, created_at DESC`
+    );
+    return { leads: res.rows };
+  });
+
+  app.post('/api/leads', async (req, reply) => {
+    const body = z
+      .object({
+        name: z.string().min(2).max(120),
+        email: z.string().email(),
+        company: z.string().max(120).default(''),
+        budgetRange: z.string().max(60).default('Not sure yet'),
+        desiredTimeline: z.string().max(80).default('Flexible'),
+        projectDescription: z.string().min(4).max(2000),
+        source: z
+          .enum(['website_contact', 'cal_booking', 'mobile_app', 'manual'])
+          .default('mobile_app'),
+      })
+      .safeParse(req.body);
+
+    if (!body.success) {
+      return reply.status(400).send({ error: 'Invalid lead payload' });
+    }
+
+    const ins = await pool.query(
+      `INSERT INTO leads (name, email, company, budget_range, desired_timeline, project_description, source)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       RETURNING *`,
+      [
+        body.data.name.trim(),
+        body.data.email.trim(),
+        body.data.company.trim(),
+        body.data.budgetRange.trim(),
+        body.data.desiredTimeline.trim(),
+        body.data.projectDescription.trim(),
+        body.data.source,
+      ]
+    );
+
+    return reply.status(201).send({ lead: ins.rows[0] });
+  });
+
+  app.patch('/api/leads/:id', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+    if (session.role !== 'founder') {
+      return reply.status(403).send({ error: 'Founder access required' });
+    }
+
+    const { id } = req.params as { id: string };
+    const body = z
+      .object({
+        status: z.enum(['new', 'contacted', 'scoped', 'won', 'archived']).optional(),
+        assignedPartner: z.string().max(100).optional(),
+        scopeNotes: z.string().max(2000).optional(),
+      })
+      .safeParse(req.body);
+
+    if (!body.success) {
+      return reply.status(400).send({ error: 'Invalid update payload' });
+    }
+
+    const existing = await pool.query(`SELECT * FROM leads WHERE id = $1`, [id]);
+    if (existing.rowCount === 0) {
+      return reply.status(404).send({ error: 'Lead not found' });
+    }
+    const row = existing.rows[0];
+
+    const upd = await pool.query(
+      `UPDATE leads
+       SET status = $1,
+           assigned_partner = $2,
+           scope_notes = $3
+       WHERE id = $4
+       RETURNING *`,
+      [
+        body.data.status ?? row.status,
+        body.data.assignedPartner ?? row.assigned_partner,
+        body.data.scopeNotes ?? row.scope_notes,
+        id,
+      ]
+    );
+
+    return { lead: upd.rows[0] };
+  });
+
+  // Product Pulses (GLAD HMS & SettleDesk)
+  app.get('/api/products/pulse', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+
+    const res = await pool.query(
+      `SELECT * FROM product_pulses ORDER BY name ASC`
+    );
+    return { pulses: res.rows };
+  });
+
+  app.post('/api/products/:slug/ping', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+
+    const { slug } = req.params as { slug: string };
+    const upd = await pool.query(
+      `UPDATE product_pulses SET checked_at = NOW() WHERE slug = $1 RETURNING *`,
+      [slug]
+    );
+    if (upd.rowCount === 0) {
+      return reply.status(404).send({ error: 'Product not found' });
+    }
+    return { pulse: upd.rows[0] };
+  });
+
+  // People Management (Founders & Clients)
+  app.get('/api/users', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+
+    const querySql =
+      session.role === 'founder'
+        ? `SELECT u.*,
+            (SELECT COUNT(*)::int FROM tasks t WHERE t.assignee_id = u.id AND t.status <> 'done') AS open_tasks,
+            (SELECT COUNT(*)::int FROM projects p WHERE LOWER(p.client_email) = LOWER(u.email) OR p.lead_partner_name = u.name) AS project_count
+           FROM users u
+           ORDER BY CASE WHEN u.role = 'founder' THEN 0 ELSE 1 END, u.name ASC`
+        : `SELECT u.id, u.email, u.name, u.role, u.title, u.org_name, u.status, u.focus_area, u.created_at,
+            0 AS open_tasks, 0 AS project_count
+           FROM users u
+           WHERE u.role = 'founder' OR LOWER(u.email) = LOWER($1)
+           ORDER BY CASE WHEN u.role = 'founder' THEN 0 ELSE 1 END, u.name ASC`;
+
+    const res =
+      session.role === 'founder'
+        ? await pool.query(querySql)
+        : await pool.query(querySql, [session.email]);
+
+    return { users: res.rows };
+  });
+
+  app.post('/api/users', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+    if (session.role !== 'founder') {
+      return reply.status(403).send({ error: 'Founder access required' });
+    }
+
+    const body = z
+      .object({
+        email: z.string().email(),
+        name: z.string().min(2).max(120),
+        role: z.enum(['founder', 'client']),
+        title: z.string().max(120).default(''),
+        orgName: z.string().max(120).default('GLAD Studio'),
+        status: z.enum(['active', 'busy', 'away', 'inactive']).default('active'),
+        focusArea: z.string().max(240).default(''),
+        phone: z.string().max(40).default(''),
+      })
+      .safeParse(req.body);
+
+    if (!body.success) {
+      return reply.status(400).send({ error: 'Invalid user payload' });
+    }
+
+    const existing = await pool.query(
+      `SELECT id FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1`,
+      [body.data.email]
+    );
+    if ((existing.rowCount ?? 0) > 0) {
+      return reply.status(409).send({ error: 'A user with this email already exists' });
+    }
+
+    const ins = await pool.query(
+      `INSERT INTO users (email, name, role, title, org_name, status, focus_area, phone)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       RETURNING *`,
+      [
+        body.data.email.trim().toLowerCase(),
+        body.data.name.trim(),
+        body.data.role,
+        body.data.title.trim(),
+        body.data.orgName.trim(),
+        body.data.status,
+        body.data.focusArea.trim(),
+        body.data.phone.trim(),
+      ]
+    );
+    return reply.status(201).send({ user: ins.rows[0] });
+  });
+
+  app.patch('/api/users/:id', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+
+    const { id } = req.params as { id: string };
+    if (session.role !== 'founder' && session.userId !== id) {
+      return reply.status(403).send({ error: 'Forbidden' });
+    }
+
+    const body = z
+      .object({
+        name: z.string().min(2).max(120).optional(),
+        title: z.string().max(120).optional(),
+        orgName: z.string().max(120).optional(),
+        status: z.enum(['active', 'busy', 'away', 'inactive']).optional(),
+        focusArea: z.string().max(240).optional(),
+        phone: z.string().max(40).optional(),
+      })
+      .safeParse(req.body);
+
+    if (!body.success) {
+      return reply.status(400).send({ error: 'Invalid user update payload' });
+    }
+
+    const existing = await pool.query(`SELECT * FROM users WHERE id = $1`, [id]);
+    if (existing.rowCount === 0) {
+      return reply.status(404).send({ error: 'User not found' });
+    }
+    const row = existing.rows[0];
+
+    const upd = await pool.query(
+      `UPDATE users
+       SET name = $1,
+           title = $2,
+           org_name = $3,
+           status = $4,
+           focus_area = $5,
+           phone = $6
+       WHERE id = $7
+       RETURNING *`,
+      [
+        session.role === 'founder' ? (body.data.name ?? row.name) : row.name,
+        session.role === 'founder' ? (body.data.title ?? row.title) : row.title,
+        session.role === 'founder' ? (body.data.orgName ?? row.org_name) : row.org_name,
+        body.data.status ?? row.status,
+        body.data.focusArea ?? row.focus_area,
+        body.data.phone ?? row.phone,
+        id,
+      ]
+    );
+    return { user: upd.rows[0] };
+  });
+
+  // Tasks Management
+  app.get('/api/tasks', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+
+    const { status, projectId, assigneeId } = (req.query ?? {}) as {
+      status?: string;
+      projectId?: string;
+      assigneeId?: string;
+    };
+
+    const conditions: string[] = [];
+    const params: unknown[] = [];
+
+    if (session.role !== 'founder') {
+      params.push(session.email);
+      conditions.push(
+        `t.client_visible = TRUE AND EXISTS (SELECT 1 FROM projects cp WHERE cp.id = t.project_id AND LOWER(cp.client_email) = LOWER($${params.length}))`
+      );
+    }
+    if (status && status !== 'all') {
+      params.push(status);
+      conditions.push(`t.status = $${params.length}`);
+    }
+    if (projectId) {
+      params.push(projectId);
+      conditions.push(`t.project_id = $${params.length}::uuid`);
+    }
+    if (assigneeId) {
+      params.push(assigneeId);
+      conditions.push(`t.assignee_id = $${params.length}::uuid`);
+    }
+
+    const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const res = await pool.query(
+      `SELECT t.*, p.name AS project_name
+       FROM tasks t
+       LEFT JOIN projects p ON p.id = t.project_id
+       ${where}
+       ORDER BY CASE WHEN t.status = 'done' THEN 1 ELSE 0 END,
+                CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,
+                t.created_at DESC`,
+      params
+    );
+    return { tasks: res.rows };
+  });
+
+  app.post('/api/tasks', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+    if (session.role !== 'founder') {
+      return reply.status(403).send({ error: 'Founder access required' });
+    }
+
+    const body = z
+      .object({
+        projectId: z.string().uuid().nullable().optional(),
+        title: z.string().min(2).max(180),
+        description: z.string().max(1200).default(''),
+        status: z.enum(['todo', 'in_progress', 'in_review', 'done']).default('todo'),
+        priority: z.enum(['low', 'medium', 'high', 'urgent']).default('medium'),
+        assigneeId: z.string().uuid().nullable().optional(),
+        dueDate: z.string().nullable().optional(),
+        clientVisible: z.boolean().default(true),
+      })
+      .safeParse(req.body);
+
+    if (!body.success) {
+      return reply.status(400).send({ error: 'Invalid task payload' });
+    }
+
+    let assigneeName = 'Unassigned';
+    if (body.data.assigneeId) {
+      const uRes = await pool.query(`SELECT name FROM users WHERE id = $1`, [
+        body.data.assigneeId,
+      ]);
+      if (uRes.rows[0]?.name) assigneeName = uRes.rows[0].name;
+    }
+
+    const ins = await pool.query(
+      `INSERT INTO tasks (project_id, title, description, status, priority, assignee_id, assignee_name, due_date, client_visible, created_by_name)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       RETURNING *`,
+      [
+        body.data.projectId ?? null,
+        body.data.title.trim(),
+        body.data.description.trim(),
+        body.data.status,
+        body.data.priority,
+        body.data.assigneeId ?? null,
+        assigneeName,
+        body.data.dueDate || null,
+        body.data.clientVisible,
+        session.name,
+      ]
+    );
+
+    const enriched = await pool.query(
+      `SELECT t.*, p.name AS project_name FROM tasks t LEFT JOIN projects p ON p.id = t.project_id WHERE t.id = $1`,
+      [ins.rows[0].id]
+    );
+    return reply.status(201).send({ task: enriched.rows[0] });
+  });
+
+  app.patch('/api/tasks/:id', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+    if (session.role !== 'founder') {
+      return reply.status(403).send({ error: 'Founder access required' });
+    }
+
+    const { id } = req.params as { id: string };
+    const body = z
+      .object({
+        title: z.string().min(2).max(180).optional(),
+        description: z.string().max(1200).optional(),
+        status: z.enum(['todo', 'in_progress', 'in_review', 'done']).optional(),
+        priority: z.enum(['low', 'medium', 'high', 'urgent']).optional(),
+        assigneeId: z.string().uuid().nullable().optional(),
+        projectId: z.string().uuid().nullable().optional(),
+        clientVisible: z.boolean().optional(),
+      })
+      .safeParse(req.body);
+
+    if (!body.success) {
+      return reply.status(400).send({ error: 'Invalid task update payload' });
+    }
+
+    const existing = await pool.query(`SELECT * FROM tasks WHERE id = $1`, [id]);
+    if (existing.rowCount === 0) {
+      return reply.status(404).send({ error: 'Task not found' });
+    }
+    const row = existing.rows[0];
+
+    let nextAssigneeId = row.assignee_id as string | null;
+    let nextAssigneeName = row.assignee_name as string;
+    if (body.data.assigneeId !== undefined) {
+      nextAssigneeId = body.data.assigneeId;
+      if (nextAssigneeId) {
+        const uRes = await pool.query(`SELECT name FROM users WHERE id = $1`, [
+          nextAssigneeId,
+        ]);
+        nextAssigneeName = uRes.rows[0]?.name ?? 'Unassigned';
+      } else {
+        nextAssigneeName = 'Unassigned';
+      }
+    }
+
+    await pool.query(
+      `UPDATE tasks
+       SET title = $1,
+           description = $2,
+           status = $3,
+           priority = $4,
+           assignee_id = $5,
+           assignee_name = $6,
+           project_id = $7,
+           client_visible = $8,
+           updated_at = NOW()
+       WHERE id = $9`,
+      [
+        body.data.title?.trim() ?? row.title,
+        body.data.description?.trim() ?? row.description,
+        body.data.status ?? row.status,
+        body.data.priority ?? row.priority,
+        nextAssigneeId,
+        nextAssigneeName,
+        body.data.projectId !== undefined ? body.data.projectId : row.project_id,
+        body.data.clientVisible ?? row.client_visible,
+        id,
+      ]
+    );
+
+    const enriched = await pool.query(
+      `SELECT t.*, p.name AS project_name FROM tasks t LEFT JOIN projects p ON p.id = t.project_id WHERE t.id = $1`,
+      [id]
+    );
+    return { task: enriched.rows[0] };
+  });
+
+  app.delete('/api/tasks/:id', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+    if (session.role !== 'founder') {
+      return reply.status(403).send({ error: 'Founder access required' });
+    }
+
+    const { id } = req.params as { id: string };
+    const del = await pool.query(`DELETE FROM tasks WHERE id = $1 RETURNING id`, [id]);
+    if (del.rowCount === 0) {
+      return reply.status(404).send({ error: 'Task not found' });
+    }
+    return { deleted: true, id };
+  });
+
+  // Daily Updates / Standups
+  app.get('/api/daily-updates', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+
+    const res =
+      session.role === 'founder'
+        ? await pool.query(
+            `SELECT d.*, p.name AS project_name
+             FROM daily_updates d
+             LEFT JOIN projects p ON p.id = d.project_id
+             ORDER BY d.update_date DESC, d.created_at DESC
+             LIMIT 60`
+          )
+        : await pool.query(
+            `SELECT d.*, p.name AS project_name
+             FROM daily_updates d
+             LEFT JOIN projects p ON p.id = d.project_id
+             WHERE d.client_visible = TRUE
+               AND (d.project_id IS NULL OR EXISTS (SELECT 1 FROM projects cp WHERE cp.id = d.project_id AND LOWER(cp.client_email) = LOWER($1)))
+             ORDER BY d.update_date DESC, d.created_at DESC
+             LIMIT 40`,
+            [session.email]
+          );
+
+    return { updates: res.rows };
+  });
+
+  app.post('/api/daily-updates', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+    if (session.role !== 'founder') {
+      return reply.status(403).send({ error: 'Founder access required' });
+    }
+
+    const body = z
+      .object({
+        projectId: z.string().uuid().nullable().optional(),
+        yesterdaySummary: z.string().max(1000).default(''),
+        todayPlan: z.string().min(3).max(1000),
+        blockers: z.string().max(600).default(''),
+        mood: z.enum(['on_track', 'shipping', 'blocked']).default('on_track'),
+        clientVisible: z.boolean().default(true),
+      })
+      .safeParse(req.body);
+
+    if (!body.success) {
+      return reply.status(400).send({ error: 'Today plan is required' });
+    }
+
+    const uRes = await pool.query(`SELECT title FROM users WHERE id = $1`, [session.userId]);
+    const authorRole = uRes.rows[0]?.title || 'Founding Partner';
+
+    const ins = await pool.query(
+      `INSERT INTO daily_updates (author_id, author_name, author_role, project_id, yesterday_summary, today_plan, blockers, mood, client_visible)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+       RETURNING *`,
+      [
+        session.userId,
+        session.name,
+        authorRole,
+        body.data.projectId ?? null,
+        body.data.yesterdaySummary.trim(),
+        body.data.todayPlan.trim(),
+        body.data.blockers.trim(),
+        body.data.mood,
+        body.data.clientVisible,
+      ]
+    );
+
+    const enriched = await pool.query(
+      `SELECT d.*, p.name AS project_name FROM daily_updates d LEFT JOIN projects p ON p.id = d.project_id WHERE d.id = $1`,
+      [ins.rows[0].id]
+    );
+    return reply.status(201).send({ update: enriched.rows[0] });
+  });
+
+  app.delete('/api/daily-updates/:id', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+    if (session.role !== 'founder') {
+      return reply.status(403).send({ error: 'Founder access required' });
+    }
+
+    const { id } = req.params as { id: string };
+    const del = await pool.query(`DELETE FROM daily_updates WHERE id = $1 RETURNING id`, [id]);
+    if (del.rowCount === 0) {
+      return reply.status(404).send({ error: 'Update not found' });
+    }
+    return { deleted: true, id };
+  });
+
+  // GitHub Organization Repositories (https://github.com/GLAD-Startup)
+  app.get('/api/github/repos', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+    if (session.role !== 'founder') {
+      return reply.status(403).send({ error: 'Founder access required' });
+    }
+
+    const cfg = getGithubConfig();
+    const repos = await listCachedGithubRepos();
+    return {
+      org: cfg.org,
+      hasToken: cfg.hasToken,
+      repos,
+    };
+  });
+
+  app.post('/api/github/sync', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+    if (session.role !== 'founder') {
+      return reply.status(403).send({ error: 'Founder access required' });
+    }
+
+    const result = await syncGithubOrgRepos();
+    return result;
+  });
+
+  app.patch('/api/github/repos/:id/link', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+    if (session.role !== 'founder') {
+      return reply.status(403).send({ error: 'Founder access required' });
+    }
+
+    const { id } = req.params as { id: string };
+    const body = z
+      .object({
+        projectId: z.string().uuid().nullable(),
+      })
+      .safeParse(req.body);
+
+    if (!body.success) {
+      return reply.status(400).send({ error: 'Invalid projectId' });
+    }
+
+    const repoUpd = await pool.query(
+      `UPDATE github_repos SET linked_project_id = $1 WHERE id = $2 RETURNING *`,
+      [body.data.projectId, id]
+    );
+    if (repoUpd.rowCount === 0) {
+      return reply.status(404).send({ error: 'Repository not found' });
+    }
+
+    const repo = repoUpd.rows[0];
+    if (body.data.projectId) {
+      await pool.query(
+        `UPDATE projects SET github_repo_full_name = $1, repo_url = COALESCE(repo_url, $2) WHERE id = $3`,
+        [repo.full_name, repo.html_url, body.data.projectId]
+      );
+    }
+
+    const enriched = await pool.query(
+      `SELECT r.*, p.name AS linked_project_name FROM github_repos r LEFT JOIN projects p ON p.id = r.linked_project_id WHERE r.id = $1`,
+      [id]
+    );
+    return { repo: enriched.rows[0] };
+  });
+
+  return app;
+}
