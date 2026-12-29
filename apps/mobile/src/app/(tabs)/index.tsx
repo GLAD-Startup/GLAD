@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Image,
   ImageSourcePropType,
-  Linking,
   NativeScrollEvent,
   NativeSyntheticEvent,
   Pressable,
@@ -24,7 +23,6 @@ import Animated, {
 } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import {
-  AnimatedProgressBar,
   AnimatedSection,
   BrandHeader,
   ScalePressable,
@@ -38,6 +36,7 @@ import {
   GladShadows,
   GladSpacing,
 } from '@/constants/gladTheme';
+import { getFounderPortrait } from '@/constants/founders';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import {
@@ -54,57 +53,6 @@ const CARD_ART = {
   github: require('../../../assets/images/cards/github-card.jpg') as ImageSourcePropType,
   people: require('../../../assets/images/cards/people-card.jpg') as ImageSourcePropType,
 };
-
-interface FounderPortraitSpec {
-  source: ImageSourcePropType;
-  aspectRatio: number;
-  heightPct: `${number}%`;
-  right: number;
-  bottom: number;
-}
-
-const FOUNDER_PORTRAITS: Record<string, FounderPortraitSpec> = {
-  arjun: {
-    source: require('../../../assets/images/founders/arjun-cutout.png'),
-    aspectRatio: 376 / 491,
-    heightPct: '78%',
-    right: -10,
-    bottom: -2,
-  },
-  jatin: {
-    source: require('../../../assets/images/founders/jatin-cutout.png'),
-    aspectRatio: 422 / 678,
-    heightPct: '82%',
-    right: -6,
-    bottom: -2,
-  },
-  parth: {
-    source: require('../../../assets/images/founders/parth-cutout.png'),
-    aspectRatio: 646 / 684,
-    heightPct: '78%',
-    right: -16,
-    bottom: -3,
-  },
-  somesh: {
-    source: require('../../../assets/images/founders/somesh-cutout.png'),
-    aspectRatio: 498 / 557,
-    heightPct: '78%',
-    right: -14,
-    bottom: -3,
-  },
-};
-
-function getFounderPortrait(name: string, email: string): FounderPortraitSpec | null {
-  const key = (name.trim().split(/\s+/)[0] || '').toLowerCase();
-  if (key in FOUNDER_PORTRAITS) return FOUNDER_PORTRAITS[key];
-  const emailPrefix = email.trim().toLowerCase().split('@')[0] ?? '';
-  for (const founderKey of Object.keys(FOUNDER_PORTRAITS)) {
-    if (emailPrefix.includes(founderKey)) {
-      return FOUNDER_PORTRAITS[founderKey];
-    }
-  }
-  return null;
-}
 
 const TASK_NEXT_STATUS: Record<TaskItem['status'], TaskItem['status']> = {
   todo: 'in_progress',
@@ -434,13 +382,9 @@ export default function CockpitScreen() {
           onHeightChange={setHeaderHeight}
           onSync={() => void load(true)}
           isSyncing={refreshing}
-          eyebrow={user.role === 'founder' ? 'Founder Cockpit' : user.org_name}
+          eyebrow="Founder Cockpit"
           title={`Hi, ${firstName}`}
-          subtitle={
-            user.role === 'founder'
-              ? 'Studio delivery, inbound SLAs & live system health.'
-              : 'Track milestone sign-offs, staging builds & IP handover.'
-          }
+          subtitle="Studio delivery, inbound SLAs & live system health."
           rightAction={{
             icon: 'options-outline',
             onPress: () => router.push('/(tabs)/studio'),
@@ -497,11 +441,11 @@ export default function CockpitScreen() {
                       style={[
                         styles.heroPortraitCutout,
                         {
-                          height: founderPortrait.heightPct,
+                          height: founderPortrait.heroHeightPct,
                           aspectRatio: founderPortrait.aspectRatio,
                           transform: [
-                            { translateX: -founderPortrait.right },
-                            { translateY: -founderPortrait.bottom },
+                            { translateX: -founderPortrait.heroRightOffset },
+                            { translateY: -founderPortrait.heroBottomOffset },
                           ],
                         },
                       ]}
@@ -763,155 +707,6 @@ export default function CockpitScreen() {
                     <Text style={styles.cardBody}>{upd.summary}</Text>
                   </ScalePressable>
                 </AnimatedSection>
-              ))}
-            </AnimatedSection>
-          </>
-        ) : data?.role === 'client' ? (
-          <>
-            <AnimatedSection delay={50} style={styles.section}>
-              <Text style={styles.sectionTitle}>Active Engagement</Text>
-              {data.projects.map((proj) => {
-                const approved = proj.approved_gates ?? 0;
-                const total = proj.total_gates ?? 4;
-                const pct = total > 0 ? approved / total : 0;
-                return (
-                  <View key={proj.id} style={styles.clientHeroCard}>
-                    <View style={styles.cardTop}>
-                      <StatusPill label={proj.tier} tone="primary" />
-                      <StatusPill label={proj.current_week} tone="dark" />
-                    </View>
-                    <Text style={styles.featureTitle}>{proj.name}</Text>
-                    <Text style={styles.cardBody}>{proj.summary}</Text>
-
-                    <View style={styles.progressSection}>
-                      <View style={styles.progressLabelRow}>
-                        <Text style={styles.progressLabel}>Milestone Gates</Text>
-                        <Text style={styles.progressPct}>
-                          {approved}/{total} ({Math.round(pct * 100)}%)
-                        </Text>
-                      </View>
-                      <AnimatedProgressBar progress={pct} />
-                    </View>
-
-                    <Text style={styles.metaLine}>
-                      Lead Partner: {proj.lead_partner_name}
-                    </Text>
-
-                    <View style={styles.actionRow}>
-                      <ScalePressable
-                        onPress={() =>
-                          router.push({
-                            pathname: '/project/[id]',
-                            params: { id: proj.id },
-                          })
-                        }
-                        style={styles.primaryBtn}
-                      >
-                        <Text style={styles.primaryBtnText}>Delivery Room</Text>
-                        <Ionicons name="arrow-forward" size={15} color="#FFFFFF" />
-                      </ScalePressable>
-                      {proj.staging_url ? (
-                        <ScalePressable
-                          onPress={() => Linking.openURL(proj.staging_url!)}
-                          style={styles.secondaryBtn}
-                        >
-                          <Text style={styles.secondaryBtnText}>Staging</Text>
-                          <Ionicons name="open-outline" size={14} color={GladColors.fg} />
-                        </ScalePressable>
-                      ) : null}
-                    </View>
-                  </View>
-                );
-              })}
-            </AnimatedSection>
-
-            <AnimatedSection delay={90} style={styles.clientQuickRow}>
-              <ScalePressable
-                onPress={() => router.push('/tasks')}
-                style={[styles.clientQuickTile, { backgroundColor: '#EAF6EC' }]}
-              >
-                <Image
-                  source={CARD_ART.tasks}
-                  resizeMode="contain"
-                  style={styles.artImgCompact}
-                />
-                <View style={styles.artCardContent}>
-                  <Text style={styles.clientQuickTitle}>
-                    Tasks ({data.tasks?.length ?? 0})
-                  </Text>
-                  <Text style={styles.artCardSubCompact}>Project board</Text>
-                </View>
-              </ScalePressable>
-              <ScalePressable
-                onPress={() => router.push('/daily-updates')}
-                style={[styles.clientQuickTile, { backgroundColor: '#FAF0F1' }]}
-              >
-                <Image
-                  source={CARD_ART.updates}
-                  resizeMode="contain"
-                  style={styles.artImgCompact}
-                />
-                <View style={styles.artCardContent}>
-                  <Text style={styles.clientQuickTitle}>
-                    Updates ({data.recentDailyUpdates?.length ?? 0})
-                  </Text>
-                  <Text style={styles.artCardSubCompact}>Daily standups</Text>
-                </View>
-              </ScalePressable>
-            </AnimatedSection>
-
-            <AnimatedSection delay={120} style={styles.section}>
-              <Text style={styles.sectionTitle}>Awaiting Your Sign-off</Text>
-              {data.pendingReviews.length === 0 ? (
-                <View style={styles.emptyCard}>
-                  <Ionicons name="checkmark-circle-outline" size={20} color={GladColors.success} />
-                  <Text style={styles.emptyText}>
-                    No milestone gates waiting for review right now.
-                  </Text>
-                </View>
-              ) : (
-                data.pendingReviews.map((rev) => (
-                  <ScalePressable
-                    key={rev.id}
-                    onPress={() =>
-                      router.push({
-                        pathname: '/project/[id]',
-                        params: { id: rev.project_id },
-                      })
-                    }
-                    style={styles.card}
-                  >
-                    <View style={styles.cardTop}>
-                      <Text style={styles.cardTitle}>
-                        {rev.phase_label} · {rev.title}
-                      </Text>
-                      <StatusPill label="In Review" tone="warning" />
-                    </View>
-                    <Text style={styles.cardMeta}>{rev.project_name}</Text>
-                  </ScalePressable>
-                ))
-              )}
-            </AnimatedSection>
-
-            <DailyTasksStackSection
-              updates={data.recentDailyUpdates ?? []}
-              tasks={data.tasks ?? []}
-              taskBadgeCount={(data.tasks ?? []).length}
-              onOpenUpdates={() => router.push('/daily-updates')}
-              onOpenTasks={() => router.push('/tasks')}
-              delay={180}
-            />
-
-            <AnimatedSection delay={210} style={styles.section}>
-              <Text style={styles.sectionTitle}>Latest Studio Notes</Text>
-              {data.recentUpdates.map((upd) => (
-                <View key={upd.id} style={styles.card}>
-                  <View style={styles.cardTop}>
-                    <Text style={styles.cardTitle}>{upd.author_name}</Text>
-                    <StatusPill label={upd.author_role.split('&')[0].trim()} tone="neutral" />
-                  </View>
-                  <Text style={styles.cardBody}>{upd.summary}</Text>
-                </View>
               ))}
             </AnimatedSection>
           </>
@@ -1303,38 +1098,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
-  clientHeroCard: {
-    backgroundColor: GladColors.surface,
-    borderRadius: GladRadii.xl,
-    padding: 20,
-    gap: 12,
-    ...GladShadows.card,
-  },
-  featureTitle: {
-    fontFamily: GladFonts.bold,
-    fontSize: 22,
-    letterSpacing: -0.6,
-    color: GladColors.fg,
-  },
-  progressSection: {
-    gap: 6,
-    paddingTop: 4,
-  },
-  progressLabelRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  progressLabel: {
-    fontFamily: GladFonts.semibold,
-    fontSize: 12,
-    color: GladColors.fgMuted,
-  },
-  progressPct: {
-    fontFamily: GladFonts.bold,
-    fontSize: 12.5,
-    color: GladColors.primary,
-  },
   cardTop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1357,44 +1120,6 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     lineHeight: 20,
     color: GladColors.fgMuted,
-  },
-  metaLine: {
-    fontFamily: GladFonts.semibold,
-    fontSize: 12.5,
-    color: GladColors.primary,
-  },
-  actionRow: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 4,
-  },
-  primaryBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: GladColors.primary,
-    borderRadius: GladRadii.pill,
-    paddingHorizontal: 18,
-    paddingVertical: 11,
-  },
-  primaryBtnText: {
-    fontFamily: GladFonts.bold,
-    color: '#FFFFFF',
-    fontSize: 13.5,
-  },
-  secondaryBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: GladColors.surface2,
-    borderRadius: GladRadii.pill,
-    paddingHorizontal: 16,
-    paddingVertical: 11,
-  },
-  secondaryBtnText: {
-    fontFamily: GladFonts.semibold,
-    color: GladColors.fg,
-    fontSize: 13.5,
   },
   emptyCard: {
     flexDirection: 'row',

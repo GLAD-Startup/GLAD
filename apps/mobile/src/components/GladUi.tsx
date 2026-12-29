@@ -34,7 +34,9 @@ import Animated, {
 } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { ToastViewport, useOptionalToast } from '@/context/ToastContext';
+import { useOptionalAuth } from '@/context/AuthContext';
 import { GladColors, GladFonts, GladRadii, GladShadows } from '@/constants/gladTheme';
+import { getAvatarFrameStyle, getFounderPortrait } from '@/constants/founders';
 
 const BRAND_LOGO = require('../../assets/images/brand-logo.png');
 
@@ -511,14 +513,29 @@ export interface HeaderRightBadge {
   tone?: PillTone;
 }
 
+type SegmentPos = 'only' | 'first' | 'middle' | 'last';
+
+function getSegmentStyle(pos: SegmentPos, isBadge = false) {
+  if (pos === 'only') {
+    return isBadge ? styles.soloBadgePill : styles.soloActionBtn;
+  }
+  if (pos === 'first') {
+    return isBadge ? styles.connectedLeftBadge : styles.connectedLeftBtn;
+  }
+  if (pos === 'middle') {
+    return isBadge ? styles.connectedMiddleBadge : styles.connectedMiddleBtn;
+  }
+  return isBadge ? styles.connectedRightBadge : styles.connectedRightBtn;
+}
+
 function HeaderSyncButton({
   onSync,
   isSyncing = false,
-  grouped = false,
+  segmentPos = 'only',
 }: {
   onSync: () => void;
   isSyncing?: boolean;
-  grouped?: boolean;
+  segmentPos?: SegmentPos;
 }) {
   const rotation = useSharedValue(0);
 
@@ -552,7 +569,7 @@ function HeaderSyncButton({
       onPress={onSync}
       disabled={isSyncing}
       accessibilityLabel="Sync workspace data"
-      style={grouped ? styles.connectedLeftBtn : styles.syncCircleBtn}
+      style={[getSegmentStyle(segmentPos), styles.connectedRightSurface]}
     >
       <Animated.View style={iconAnimStyle}>
         <Ionicons name="sync-outline" size={18} color={GladColors.fg} />
@@ -577,6 +594,7 @@ export function BrandHeader({
   isSyncing = false,
   onBack,
   onHeightChange,
+  showSignOut = true,
 }: {
   eyebrow?: string;
   title: string;
@@ -590,7 +608,11 @@ export function BrandHeader({
   isSyncing?: boolean;
   onBack?: () => void;
   onHeightChange?: (height: number) => void;
+  showSignOut?: boolean;
 }) {
+  const auth = useOptionalAuth();
+  const toast = useOptionalToast();
+  const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
   const titleWidth = useSharedValue(0);
   const initialHeight = subtitle ? 164 : 118;
   const expandedHeight = useSharedValue(initialHeight);
@@ -678,18 +700,40 @@ export function BrandHeader({
     };
   });
 
-  const hasRightElement = Boolean(rightAction || rightBadge || rightSlot);
+  const hasMiddleControl = Boolean(rightAction || rightBadge);
+  const canSignOut = Boolean(showSignOut && auth?.user);
   const badgePalette = PILL_PALETTE[rightBadge?.tone ?? 'neutral'];
 
+  const segmentKinds: ('sync' | 'middle' | 'signout')[] = [];
+  if (onSync) segmentKinds.push('sync');
+  if (hasMiddleControl) segmentKinds.push('middle');
+  if (canSignOut) segmentKinds.push('signout');
+
+  const positionFor = (kind: 'sync' | 'middle' | 'signout'): SegmentPos => {
+    const idx = segmentKinds.indexOf(kind);
+    if (segmentKinds.length <= 1 || idx === -1) return 'only';
+    if (idx === 0) return 'first';
+    if (idx === segmentKinds.length - 1) return 'last';
+    return 'middle';
+  };
+
+  const isClubbed = segmentKinds.length >= 2;
+
   const actionsContent = (
-    <View style={[styles.headerActions, onSync && hasRightElement && styles.headerActionsConnected]}>
-      {onSync ? <HeaderSyncButton onSync={onSync} isSyncing={isSyncing} grouped={hasRightElement} /> : null}
+    <View style={[styles.headerActions, isClubbed && styles.headerActionsConnected]}>
+      {onSync ? (
+        <HeaderSyncButton
+          onSync={onSync}
+          isSyncing={isSyncing}
+          segmentPos={positionFor('sync')}
+        />
+      ) : null}
       {rightAction ? (
         <ScalePressable
           onPress={rightAction.onPress}
           accessibilityLabel={rightAction.accessibilityLabel}
           style={[
-            onSync ? styles.connectedRightBtn : styles.soloActionBtn,
+            getSegmentStyle(positionFor('middle')),
             rightAction.variant === 'primary'
               ? styles.connectedRightPrimary
               : styles.connectedRightSurface,
@@ -704,7 +748,7 @@ export function BrandHeader({
       ) : rightBadge ? (
         <View
           style={[
-            onSync ? styles.connectedRightBadge : styles.soloBadgePill,
+            getSegmentStyle(positionFor('middle'), true),
             { backgroundColor: badgePalette.bg },
             rightBadge.tone === 'neutral' && styles.connectedRightSurfaceBorder,
           ]}
@@ -719,6 +763,15 @@ export function BrandHeader({
       ) : (
         rightSlot
       )}
+      {canSignOut ? (
+        <ScalePressable
+          onPress={() => setSignOutConfirmOpen(true)}
+          accessibilityLabel="Sign out"
+          style={[getSegmentStyle(positionFor('signout')), styles.connectedSignOutBtn]}
+        >
+          <Ionicons name="log-out-outline" size={18} color={GladColors.danger} />
+        </ScalePressable>
+      ) : null}
     </View>
   );
 
@@ -821,6 +874,210 @@ export function BrandHeader({
           </Animated.Text>
         ) : null}
       </View>
+
+      {canSignOut ? (
+        <SignOutConfirmSheet
+          visible={signOutConfirmOpen}
+          email={auth?.user?.email}
+          onCancel={() => setSignOutConfirmOpen(false)}
+          onConfirm={() => {
+            setSignOutConfirmOpen(false);
+            auth?.signOut();
+            toast?.info('Signed out');
+          }}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+export function SignOutConfirmSheet({
+  visible,
+  email,
+  onCancel,
+  onConfirm,
+}: {
+  visible: boolean;
+  email?: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const [mounted, setMounted] = useState(visible);
+  const toastCtx = useOptionalToast();
+  const backdropOpacity = useSharedValue(visible ? 1 : 0);
+  const dialogOpacity = useSharedValue(visible ? 1 : 0);
+  const dialogScale = useSharedValue(visible ? 1 : 0.94);
+
+  if (visible && !mounted) {
+    setMounted(true);
+  }
+
+  useEffect(() => {
+    if (!mounted || !toastCtx) return;
+    return toastCtx.registerModalHost();
+  }, [mounted, toastCtx]);
+
+  useEffect(() => {
+    if (visible) {
+      backdropOpacity.set(0);
+      dialogOpacity.set(0);
+      dialogScale.set(0.94);
+      requestAnimationFrame(() => {
+        backdropOpacity.set(withTiming(1, { duration: 200, easing: SMOOTH_EASE }));
+        dialogOpacity.set(withTiming(1, { duration: 200, easing: SMOOTH_EASE }));
+        dialogScale.set(withTiming(1, { duration: 220, easing: SMOOTH_EASE }));
+      });
+      return;
+    }
+
+    if (!mounted) return;
+    backdropOpacity.set(withTiming(0, { duration: 170, easing: Easing.in(Easing.cubic) }));
+    dialogOpacity.set(withTiming(0, { duration: 160, easing: Easing.in(Easing.cubic) }));
+    dialogScale.set(withTiming(0.95, { duration: 160, easing: Easing.in(Easing.cubic) }));
+    const timer = setTimeout(() => setMounted(false), 180);
+    return () => clearTimeout(timer);
+  }, [visible, mounted, backdropOpacity, dialogOpacity, dialogScale]);
+
+  const scrimStyle = useAnimatedStyle(() => ({
+    opacity: backdropOpacity.get(),
+  }));
+
+  const dialogStyle = useAnimatedStyle(() => ({
+    opacity: dialogOpacity.get(),
+    transform: [{ scale: dialogScale.get() }],
+  }));
+
+  if (!mounted) return null;
+
+  return (
+    <Modal
+      visible={mounted}
+      animationType="none"
+      transparent
+      statusBarTranslucent
+      onRequestClose={onCancel}
+    >
+      <View style={styles.confirmBackdrop}>
+        <Animated.View style={[styles.sheetScrim, scrimStyle]}>
+          <Pressable style={styles.sheetScrimTap} onPress={onCancel} />
+        </Animated.View>
+        <Animated.View style={[styles.confirmCard, dialogStyle]}>
+          <View style={styles.confirmIconWrap}>
+            <Ionicons name="log-out-outline" size={22} color={GladColors.danger} />
+          </View>
+          <View style={styles.confirmCopy}>
+            <Text style={styles.confirmTitle}>Sign out of GLAD Studio?</Text>
+            <Text style={styles.confirmSub} numberOfLines={3}>
+              {email
+                ? `You'll be signed out of ${email} and returned to the login screen.`
+                : "You'll be returned to the login screen."}
+            </Text>
+          </View>
+          <View style={styles.confirmActions}>
+            <ScalePressable onPress={onCancel} style={styles.confirmCancelBtn}>
+              <Text style={styles.confirmCancelText}>Cancel</Text>
+            </ScalePressable>
+            <ScalePressable onPress={onConfirm} style={styles.confirmDangerBtn}>
+              <Ionicons name="log-out-outline" size={16} color="#FFFFFF" />
+              <Text style={styles.confirmDangerText}>Sign out</Text>
+            </ScalePressable>
+          </View>
+        </Animated.View>
+        <ToastViewport inModal />
+      </View>
+    </Modal>
+  );
+}
+
+export function FounderAvatar({
+  name,
+  email,
+  size = 44,
+  borderRadius,
+  bgColor,
+  fallbackBg = GladColors.dark,
+  fallbackTextColor = GladColors.cyanAccent,
+  style,
+}: {
+  name?: string | null;
+  email?: string | null;
+  size?: number;
+  borderRadius?: number;
+  bgColor?: string;
+  fallbackBg?: string;
+  fallbackTextColor?: string;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const radius = borderRadius ?? Math.round(size * 0.32);
+  const portrait = getFounderPortrait(name, email);
+
+  if (portrait) {
+    const frame = getAvatarFrameStyle(portrait, size);
+    return (
+      <View
+        style={[
+          {
+            width: size,
+            height: size,
+            borderRadius: radius,
+            backgroundColor: bgColor ?? portrait.bg,
+            overflow: 'hidden',
+            borderWidth: 1,
+            borderColor: 'rgba(15, 23, 42, 0.06)',
+            position: 'relative',
+            flexShrink: 0,
+          },
+          style,
+        ]}
+      >
+        <Image
+          source={portrait.source}
+          resizeMode="contain"
+          style={{
+            position: 'absolute',
+            width: frame.width,
+            height: frame.height,
+            left: frame.left,
+            top: frame.top,
+          }}
+        />
+      </View>
+    );
+  }
+
+  const initials =
+    (name ?? '')
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() ?? '')
+      .join('') || '?';
+
+  return (
+    <View
+      style={[
+        {
+          width: size,
+          height: size,
+          borderRadius: radius,
+          backgroundColor: bgColor ?? fallbackBg,
+          alignItems: 'center',
+          justifyContent: 'center',
+          flexShrink: 0,
+        },
+        style,
+      ]}
+    >
+      <Text
+        style={{
+          fontFamily: GladFonts.bold,
+          fontSize: Math.max(10, Math.round(size * 0.32)),
+          color: fallbackTextColor,
+        }}
+      >
+        {initials}
+      </Text>
     </View>
   );
 }
@@ -904,7 +1161,7 @@ const BOTTOM_FADE_ALPHAS = [
 ];
 
 export function BottomEdgeFade({
-  fadeHeight = 72,
+  fadeHeight = 48,
   colorRgb = '244, 246, 251',
 }: {
   fadeHeight?: number;
@@ -998,7 +1255,7 @@ const styles = StyleSheet.create({
     ...GladShadows.card,
   },
   connectedLeftBtn: {
-    width: 44,
+    width: 40,
     height: 38,
     borderTopLeftRadius: 19,
     borderBottomLeftRadius: 19,
@@ -1010,8 +1267,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  connectedMiddleBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   connectedRightBtn: {
-    width: 44,
+    width: 40,
     height: 38,
     borderTopLeftRadius: 6,
     borderBottomLeftRadius: 6,
@@ -1032,6 +1296,11 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: GladColors.lineSolid,
   },
+  connectedSignOutBtn: {
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+  },
   connectedRightSurfaceBorder: {
     borderWidth: 1,
     borderColor: GladColors.lineSolid,
@@ -1039,9 +1308,26 @@ const styles = StyleSheet.create({
   connectedRightPrimary: {
     backgroundColor: GladColors.primary,
   },
+  connectedLeftBadge: {
+    height: 38,
+    paddingHorizontal: 13,
+    borderTopLeftRadius: 19,
+    borderBottomLeftRadius: 19,
+    borderTopRightRadius: 6,
+    borderBottomRightRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  connectedMiddleBadge: {
+    height: 38,
+    paddingHorizontal: 12,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   connectedRightBadge: {
     height: 38,
-    paddingHorizontal: 14,
+    paddingHorizontal: 13,
     borderTopLeftRadius: 6,
     borderBottomLeftRadius: 6,
     borderTopRightRadius: 19,
@@ -1227,5 +1513,89 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     zIndex: 1,
+  },
+  confirmBackdrop: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 24,
+  },
+  confirmCard: {
+    width: '100%',
+    maxWidth: 360,
+    backgroundColor: GladColors.bg,
+    borderRadius: 26,
+    borderWidth: 1,
+    borderColor: GladColors.line,
+    paddingHorizontal: 22,
+    paddingVertical: 22,
+    alignItems: 'center',
+    gap: 14,
+    shadowColor: '#060914',
+    shadowOffset: { width: 0, height: 14 },
+    shadowOpacity: 0.16,
+    shadowRadius: 28,
+    elevation: 14,
+  },
+  confirmCopy: {
+    alignItems: 'center',
+    gap: 6,
+  },
+  confirmIconWrap: {
+    width: 48,
+    height: 48,
+    borderRadius: 16,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  confirmTitle: {
+    fontFamily: GladFonts.bold,
+    fontSize: 18,
+    color: GladColors.fg,
+    textAlign: 'center',
+  },
+  confirmSub: {
+    fontFamily: GladFonts.regular,
+    fontSize: 13.5,
+    lineHeight: 20,
+    color: GladColors.fgMuted,
+    textAlign: 'center',
+  },
+  confirmActions: {
+    flexDirection: 'row',
+    width: '100%',
+    gap: 10,
+    marginTop: 4,
+  },
+  confirmCancelBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: GladColors.surface2,
+    borderRadius: GladRadii.pill,
+    paddingVertical: 13,
+  },
+  confirmCancelText: {
+    fontFamily: GladFonts.semibold,
+    fontSize: 14,
+    color: GladColors.fg,
+  },
+  confirmDangerBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: GladColors.danger,
+    borderRadius: GladRadii.pill,
+    paddingVertical: 13,
+  },
+  confirmDangerText: {
+    fontFamily: GladFonts.bold,
+    fontSize: 14,
+    color: '#FFFFFF',
   },
 });

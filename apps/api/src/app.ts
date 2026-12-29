@@ -35,7 +35,9 @@ declare module 'fastify' {
 function extractSession(req: FastifyRequest): SessionPayload | null {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
-  return verifySessionToken(authHeader.slice(7).trim());
+  const session = verifySessionToken(authHeader.slice(7).trim());
+  if (!session || session.role !== 'founder') return null;
+  return session;
 }
 
 const getOAuthStateSecret = (): string =>
@@ -98,10 +100,10 @@ export function buildApp(): FastifyInstance {
     return { status: 'ok', db: res.rows[0]?.ok === 1 };
   });
 
-  // List available demo/team accounts & sign in by email (dev/demo friendly; replace with magic link/OTP before prod)
+  // List available founder accounts & sign in by email
   app.get('/api/auth/accounts', async () => {
     const res = await pool.query(
-      `SELECT id, email, name, role, title, org_name FROM users ORDER BY CASE WHEN role = 'founder' THEN 0 ELSE 1 END, name ASC`
+      `SELECT id, email, name, role, title, org_name FROM users WHERE role = 'founder' ORDER BY name ASC`
     );
     return { accounts: res.rows };
   });
@@ -123,10 +125,16 @@ export function buildApp(): FastifyInstance {
     );
 
     if (res.rowCount === 0) {
-      return reply.status(404).send({ error: 'Account not found' });
+      return reply.status(404).send({ error: 'Founder account not found' });
     }
 
     const user = res.rows[0];
+    if (user.role !== 'founder') {
+      return reply
+        .status(403)
+        .send({ error: 'Founder access only. Client login is disabled.' });
+    }
+
     const token = signSessionToken({
       userId: user.id,
       email: user.email,
@@ -144,150 +152,81 @@ export function buildApp(): FastifyInstance {
     return { user: session };
   });
 
-  // Cockpit Dashboard Summary
+  // Cockpit Dashboard Summary (founder only)
   app.get('/api/dashboard', async (req, reply) => {
     const session = extractSession(req);
     if (!session) return reply.status(401).send({ error: 'Unauthorized' });
 
-    if (session.role === 'founder') {
-      const [
-        projCount,
-        newLeadsCount,
-        openFeedbackCount,
-        openTasksCount,
-        todayStandupsCount,
-        reposCount,
-        urgentLeads,
-        updates,
-        recentDaily,
-        recentTasks,
-      ] = await Promise.all([
-        pool.query(`SELECT COUNT(*)::int AS cnt FROM projects`),
-        pool.query(`SELECT COUNT(*)::int AS cnt FROM leads WHERE status = 'new'`),
-        pool.query(`SELECT COUNT(*)::int AS cnt FROM feedback_items WHERE status <> 'resolved'`),
-        pool.query(`SELECT COUNT(*)::int AS cnt FROM tasks WHERE status <> 'done'`),
-        pool.query(`SELECT COUNT(*)::int AS cnt FROM daily_updates WHERE update_date = CURRENT_DATE`),
-        pool.query(`SELECT COUNT(*)::int AS cnt FROM github_repos`),
-        pool.query(
-          `SELECT id, name, email, company, budget_range, desired_timeline, source, status, assigned_partner, sla_deadline_at, created_at
-           FROM leads
-           WHERE status IN ('new', 'contacted')
-           ORDER BY sla_deadline_at ASC
-           LIMIT 4`
-        ),
-        pool.query(
-          `SELECT u.id, u.project_id, p.name AS project_name, u.author_name, u.author_role, u.summary, u.created_at
-           FROM partner_updates u
-           JOIN projects p ON p.id = u.project_id
-           ORDER BY u.created_at DESC
-           LIMIT 4`
-        ),
-        pool.query(
-          `SELECT d.*, p.name AS project_name
-           FROM daily_updates d
-           LEFT JOIN projects p ON p.id = d.project_id
-           ORDER BY d.update_date DESC, d.created_at DESC
-           LIMIT 3`
-        ),
-        pool.query(
-          `SELECT t.*, p.name AS project_name
-           FROM tasks t
-           LEFT JOIN projects p ON p.id = t.project_id
-           ORDER BY
-             CASE WHEN t.status = 'done' THEN 1 ELSE 0 END,
-             CASE t.priority
-               WHEN 'urgent' THEN 0
-               WHEN 'high' THEN 1
-               WHEN 'medium' THEN 2
-               ELSE 3
-             END,
-             t.created_at DESC
-           LIMIT 5`
-        ),
-      ]);
-
-      return {
-        role: 'founder',
-        metrics: {
-          activeProjects: projCount.rows[0].cnt,
-          newLeads: newLeadsCount.rows[0].cnt,
-          openFeedback: openFeedbackCount.rows[0].cnt,
-          openTasks: openTasksCount.rows[0].cnt,
-          todayStandups: todayStandupsCount.rows[0].cnt,
-          syncedRepos: reposCount.rows[0].cnt,
-        },
-        urgentLeads: urgentLeads.rows,
-        recentUpdates: updates.rows,
-        recentDailyUpdates: recentDaily.rows,
-        recentTasks: recentTasks.rows,
-      };
-    }
-
-    const clientProjects = await pool.query(
-      `SELECT id, slug, name, client_org, tier, status, current_week, staging_url, prototype_url, lead_partner_name
-       FROM projects
-       WHERE LOWER(client_email) = LOWER($1)
-       ORDER BY created_at DESC`,
-      [session.email]
-    );
-
-    const projectIds = clientProjects.rows.map((p) => p.id);
-    const updates =
-      projectIds.length > 0
-        ? await pool.query(
-            `SELECT u.id, u.project_id, p.name AS project_name, u.author_name, u.author_role, u.summary, u.created_at
-             FROM partner_updates u
-             JOIN projects p ON p.id = u.project_id
-             WHERE u.project_id = ANY($1::uuid[])
-             ORDER BY u.created_at DESC
-             LIMIT 4`,
-            [projectIds]
-          )
-        : { rows: [] };
-
-    const reviewGates =
-      projectIds.length > 0
-        ? await pool.query(
-            `SELECT m.id, m.project_id, p.name AS project_name, m.gate_order, m.phase_label, m.title, m.status, m.deliverable_url
-             FROM milestones m
-             JOIN projects p ON p.id = m.project_id
-             WHERE m.project_id = ANY($1::uuid[]) AND m.status = 'in_review'
-             ORDER BY m.gate_order ASC`,
-            [projectIds]
-          )
-        : { rows: [] };
-
-    const [clientTasks, clientDailyUpdates] =
-      projectIds.length > 0
-        ? await Promise.all([
-            pool.query(
-              `SELECT t.*, p.name AS project_name
-               FROM tasks t
-               LEFT JOIN projects p ON p.id = t.project_id
-               WHERE t.project_id = ANY($1::uuid[]) AND t.client_visible = TRUE
-               ORDER BY CASE WHEN t.status = 'done' THEN 1 ELSE 0 END, t.created_at DESC
-               LIMIT 6`,
-              [projectIds]
-            ),
-            pool.query(
-              `SELECT d.*, p.name AS project_name
-               FROM daily_updates d
-               LEFT JOIN projects p ON p.id = d.project_id
-               WHERE d.client_visible = TRUE AND (d.project_id = ANY($1::uuid[]) OR d.project_id IS NULL)
-               ORDER BY d.update_date DESC, d.created_at DESC
-               LIMIT 4`,
-              [projectIds]
-            ),
-          ])
-        : [{ rows: [] }, { rows: [] }];
+    const [
+      projCount,
+      newLeadsCount,
+      openFeedbackCount,
+      openTasksCount,
+      todayStandupsCount,
+      reposCount,
+      urgentLeads,
+      updates,
+      recentDaily,
+      recentTasks,
+    ] = await Promise.all([
+      pool.query(`SELECT COUNT(*)::int AS cnt FROM projects`),
+      pool.query(`SELECT COUNT(*)::int AS cnt FROM leads WHERE status = 'new'`),
+      pool.query(`SELECT COUNT(*)::int AS cnt FROM feedback_items WHERE status <> 'resolved'`),
+      pool.query(`SELECT COUNT(*)::int AS cnt FROM tasks WHERE status <> 'done'`),
+      pool.query(`SELECT COUNT(*)::int AS cnt FROM daily_updates WHERE update_date = CURRENT_DATE`),
+      pool.query(`SELECT COUNT(*)::int AS cnt FROM github_repos`),
+      pool.query(
+        `SELECT id, name, email, company, budget_range, desired_timeline, source, status, assigned_partner, sla_deadline_at, created_at
+         FROM leads
+         WHERE status IN ('new', 'contacted')
+         ORDER BY sla_deadline_at ASC
+         LIMIT 4`
+      ),
+      pool.query(
+        `SELECT u.id, u.project_id, p.name AS project_name, u.author_name, u.author_role, u.summary, u.created_at
+         FROM partner_updates u
+         JOIN projects p ON p.id = u.project_id
+         ORDER BY u.created_at DESC
+         LIMIT 4`
+      ),
+      pool.query(
+        `SELECT d.*, p.name AS project_name
+         FROM daily_updates d
+         LEFT JOIN projects p ON p.id = d.project_id
+         ORDER BY d.update_date DESC, d.created_at DESC
+         LIMIT 3`
+      ),
+      pool.query(
+        `SELECT t.*, p.name AS project_name
+         FROM tasks t
+         LEFT JOIN projects p ON p.id = t.project_id
+         ORDER BY
+           CASE WHEN t.status = 'done' THEN 1 ELSE 0 END,
+           CASE t.priority
+             WHEN 'urgent' THEN 0
+             WHEN 'high' THEN 1
+             WHEN 'medium' THEN 2
+             ELSE 3
+           END,
+           t.created_at DESC
+         LIMIT 5`
+      ),
+    ]);
 
     return {
-      role: 'client',
-      projects: clientProjects.rows,
-      pendingReviews: reviewGates.rows,
+      role: 'founder',
+      metrics: {
+        activeProjects: projCount.rows[0].cnt,
+        newLeads: newLeadsCount.rows[0].cnt,
+        openFeedback: openFeedbackCount.rows[0].cnt,
+        openTasks: openTasksCount.rows[0].cnt,
+        todayStandups: todayStandupsCount.rows[0].cnt,
+        syncedRepos: reposCount.rows[0].cnt,
+      },
+      urgentLeads: urgentLeads.rows,
       recentUpdates: updates.rows,
-      tasks: clientTasks.rows,
-      recentDailyUpdates: clientDailyUpdates.rows,
+      recentDailyUpdates: recentDaily.rows,
+      recentTasks: recentTasks.rows,
     };
   });
 

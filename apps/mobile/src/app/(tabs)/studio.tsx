@@ -21,7 +21,9 @@ import {
   BrandHeader,
   CardDetailsButton,
   DetailRow,
+  FounderAvatar,
   ScalePressable,
+  SignOutConfirmSheet,
   StatusPill,
   useCollapsingHeader,
 } from '@/components/GladUi';
@@ -39,31 +41,27 @@ import { AppUser, getApiBaseUrl, gladApi, ProductPulse } from '@/lib/api';
 const FOUNDING_PARTNERS = [
   {
     name: 'Arjun Singh Rajput',
-    initials: 'AS',
+    email: 'arjun@gladstudio.net',
     role: 'Engineering & Systems',
     bg: '#EAF3FC',
-    avatar: require('../../../assets/images/founders/arjun-cutout.png') as ImageSourcePropType,
   },
   {
     name: 'Jatin Khetan',
-    initials: 'JK',
+    email: 'jatin@gladstudio.net',
     role: 'Product & Design',
     bg: '#EFEDFA',
-    avatar: require('../../../assets/images/founders/jatin-cutout.png') as ImageSourcePropType,
   },
   {
     name: 'Parth Garg',
-    initials: 'PG',
+    email: 'parth@gladstudio.net',
     role: 'AI & Operations',
     bg: '#EAF6EC',
-    avatar: require('../../../assets/images/founders/parth-cutout.png') as ImageSourcePropType,
   },
   {
     name: 'Somesh Rajput',
-    initials: 'SR',
+    email: 'somesh@gladstudio.net',
     role: 'Mobile & Architecture',
     bg: '#FCF5E3',
-    avatar: require('../../../assets/images/founders/somesh-cutout.png') as ImageSourcePropType,
   },
 ];
 
@@ -114,6 +112,7 @@ export default function StudioScreen() {
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [pingingSlug, setPingingSlug] = useState<string | null>(null);
+  const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
 
   const load = useCallback(
     async (isRefresh = false) => {
@@ -195,7 +194,7 @@ export default function StudioScreen() {
           eyebrow="Vrindavan Studio"
           title="Studio & Pulse"
           subtitle="Proprietary platforms, founding team & account controls."
-          rightBadge={{ label: isFounder ? 'Founder' : 'Client', tone: 'dark' }}
+          rightBadge={{ label: 'Founder', tone: 'dark' }}
         />
         <Animated.ScrollView
           onScroll={scrollHandler}
@@ -215,8 +214,7 @@ export default function StudioScreen() {
           }
         >
 
-        {isFounder ? (
-          <AnimatedSection delay={40} style={styles.section}>
+        <AnimatedSection delay={40} style={styles.section}>
             <Text style={styles.sectionTitle}>Proprietary Product Pulse</Text>
             {loading && pulses.length === 0 ? (
               <ActivityIndicator color={GladColors.primary} />
@@ -267,20 +265,6 @@ export default function StudioScreen() {
               })
             )}
           </AnimatedSection>
-        ) : (
-          <AnimatedSection delay={40} style={styles.section}>
-            <Text style={styles.sectionTitle}>Studio Guarantees</Text>
-            <View style={styles.lavenderCard}>
-              <Text style={styles.lavenderTitle}>Predictable Weekly Delivery</Text>
-              <Text style={styles.lavenderBody}>
-                • Clickable prototype delivered by Week 2{'\n'}
-                • Live staging preview URL by Week 3{'\n'}
-                • &lt;24h founder response SLA{'\n'}
-                • 100% IP &amp; repository ownership + 30-day warranty
-              </Text>
-            </View>
-          </AnimatedSection>
-        )}
 
         <AnimatedSection delay={100} style={styles.section}>
           <Text style={styles.sectionTitle}>Workspace Operations</Text>
@@ -290,12 +274,8 @@ export default function StudioScreen() {
                 { label: 'Tasks Board', sub: 'Assign & track project tasks', icon: 'checkbox-outline', route: '/tasks' },
                 { label: 'Daily Updates', sub: 'Standups, shipping notes & blockers', icon: 'journal-outline', route: '/daily-updates' },
                 { label: 'Founders & Clients', sub: 'Team status, focus areas & contacts', icon: 'people-outline', route: '/people' },
-                ...(isFounder
-                  ? [
-                      { label: 'Studio Mail (Zoho)', sub: 'hello@ & contact@gladstudio.net inbox', icon: 'mail-outline' as const, route: '/mail' as const },
-                      { label: 'GLAD-Startup GitHub', sub: 'Live org repos, PRs, commits & CI', icon: 'logo-github' as const, route: '/github' as const },
-                    ]
-                  : []),
+                { label: 'Studio Mail (Zoho)', sub: 'hello@ & contact@gladstudio.net inbox', icon: 'mail-outline', route: '/mail' },
+                { label: 'GLAD-Startup GitHub', sub: 'Live org repos, PRs, commits & CI', icon: 'logo-github', route: '/github' },
               ] as {
                 label: string;
                 sub: string;
@@ -342,13 +322,13 @@ export default function StudioScreen() {
           <View style={styles.rosterGrid}>
             {FOUNDING_PARTNERS.map((p) => (
               <View key={p.name} style={styles.partnerCard}>
-                <View style={[styles.partnerPortraitBox, { backgroundColor: p.bg }]}>
-                  <Image
-                    source={p.avatar}
-                    resizeMode="cover"
-                    style={styles.partnerPortraitImg}
-                  />
-                </View>
+                <FounderAvatar
+                  name={p.name}
+                  email={p.email}
+                  size={58}
+                  borderRadius={18}
+                  bgColor={p.bg}
+                />
                 <Text style={styles.partnerName} numberOfLines={1}>
                   {p.name}
                 </Text>
@@ -363,15 +343,27 @@ export default function StudioScreen() {
         <AnimatedSection delay={180} style={styles.section}>
           <Text style={styles.sectionTitle}>Session &amp; Switcher</Text>
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>{user?.name}</Text>
-            <Text style={styles.metaText}>
-              {user?.email} · {user?.org_name}
-            </Text>
+            <View style={styles.sessionUserRow}>
+              <FounderAvatar
+                name={user?.name}
+                email={user?.email}
+                size={48}
+                borderRadius={16}
+              />
+              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                <Text style={styles.cardTitle} numberOfLines={1}>
+                  {user?.name}
+                </Text>
+                <Text style={styles.metaText} numberOfLines={1}>
+                  {user?.email} · {user?.org_name}
+                </Text>
+              </View>
+            </View>
             <Text style={styles.metaText}>API: {getApiBaseUrl()}</Text>
 
             <View style={styles.switchList}>
               {accounts
-                .filter((a) => a.id !== user?.id)
+                .filter((a) => a.id !== user?.id && a.role === 'founder')
                 .slice(0, 4)
                 .map((acc) => (
                   <ScalePressable
@@ -379,14 +371,23 @@ export default function StudioScreen() {
                     onPress={() => void handleSwitchAccount(acc)}
                     style={styles.switchChip}
                   >
+                    <FounderAvatar
+                      name={acc.name}
+                      email={acc.email}
+                      size={22}
+                      borderRadius={11}
+                    />
                     <Text style={styles.switchChipText}>
-                      {acc.name.split(' ')[0]} ({acc.role})
+                      {acc.name.split(' ')[0]}
                     </Text>
                   </ScalePressable>
                 ))}
             </View>
 
-            <ScalePressable onPress={() => void handleSignOut()} style={styles.signOutBtn}>
+            <ScalePressable
+              onPress={() => setSignOutConfirmOpen(true)}
+              style={styles.signOutBtn}
+            >
               <Ionicons name="log-out-outline" size={16} color={GladColors.danger} />
               <Text style={styles.signOutText}>Sign out</Text>
             </ScalePressable>
@@ -462,6 +463,15 @@ export default function StudioScreen() {
           </>
         ) : null}
       </BottomSheetModal>
+      <SignOutConfirmSheet
+        visible={signOutConfirmOpen}
+        email={user?.email}
+        onCancel={() => setSignOutConfirmOpen(false)}
+        onConfirm={() => {
+          setSignOutConfirmOpen(false);
+          void handleSignOut();
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -650,30 +660,25 @@ const styles = StyleSheet.create({
     backgroundColor: GladColors.surface,
     borderRadius: GladRadii.lg,
     padding: 14,
-    gap: 6,
+    gap: 7,
     ...GladShadows.card,
   },
-  partnerPortraitBox: {
-    width: 44,
-    height: 44,
-    borderRadius: 15,
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    marginBottom: 2,
-  },
-  partnerPortraitImg: {
-    width: '112%',
-    height: '112%',
-    transform: [{ translateY: 3 }],
-  },
   partnerName: { fontFamily: GladFonts.bold, fontSize: 13.5, color: GladColors.fg },
+  sessionUserRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
   switchList: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
   switchChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
     backgroundColor: GladColors.surface2,
     borderRadius: GladRadii.pill,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingLeft: 5,
+    paddingRight: 12,
+    paddingVertical: 5,
   },
   switchChipText: { fontFamily: GladFonts.semibold, fontSize: 12, color: GladColors.fg },
   signOutBtn: {

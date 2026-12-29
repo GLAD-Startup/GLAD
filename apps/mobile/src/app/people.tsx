@@ -21,6 +21,7 @@ import {
   BrandHeader,
   CardDetailsButton,
   DetailRow,
+  FounderAvatar,
   ScalePressable,
   StatusPill,
   useCollapsingHeader,
@@ -40,9 +41,8 @@ import { AppUser, gladApi } from '@/lib/api';
 const STATUS_CYCLE: ('active' | 'busy' | 'away')[] = ['active', 'busy', 'away'];
 
 export default function PeopleScreen() {
-  const { user, token, refreshAccounts } = useAuth();
+  const { token, refreshAccounts } = useAuth();
   const toast = useToast();
-  const isFounder = user?.role === 'founder';
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { scrollY, scrollHandler, headerHeight, setHeaderHeight } = useCollapsingHeader();
@@ -101,7 +101,7 @@ export default function PeopleScreen() {
     person: AppUser,
     next: 'active' | 'busy' | 'away'
   ) => {
-    if (!token || (!isFounder && person.id !== user?.id)) return;
+    if (!token) return;
     if ((person.status ?? 'active') === next) return;
     try {
       const res = await gladApi.updateUser(person.id, { status: next }, token);
@@ -124,7 +124,7 @@ export default function PeopleScreen() {
   };
 
   const handleCreatePerson = async () => {
-    if (!token || !isFounder) return;
+    if (!token) return;
     if (name.trim().length < 2 || !email.includes('@')) {
       toast.error('Invalid details', 'Enter a valid name and email address.');
       return;
@@ -178,16 +178,12 @@ export default function PeopleScreen() {
           eyebrow="Directory"
           title="Founders & Clients"
           subtitle={`${people.filter((p) => p.role === 'founder').length} founders · ${people.filter((p) => p.role === 'client').length} clients`}
-          rightAction={
-            isFounder
-              ? {
-                  icon: 'person-add-outline',
-                  onPress: () => setComposerOpen(true),
-                  variant: 'primary',
-                  accessibilityLabel: 'Add member',
-                }
-              : undefined
-          }
+          rightAction={{
+            icon: 'person-add-outline',
+            onPress: () => setComposerOpen(true),
+            variant: 'primary',
+            accessibilityLabel: 'Add member',
+          }}
         />
         <Animated.ScrollView
           onScroll={scrollHandler}
@@ -233,28 +229,22 @@ export default function PeopleScreen() {
             <AnimatedSection key={person.id} delay={idx * 40} style={styles.card}>
               <View style={styles.rowBetween}>
                 <View style={styles.personLeft}>
-                  <View
-                    style={[
-                      styles.avatar,
-                      person.role === 'founder' ? styles.avatarDark : styles.avatarBlue,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.avatarText,
-                        person.role === 'founder'
-                          ? styles.avatarTextDark
-                          : styles.avatarTextBlue,
-                      ]}
-                    >
-                      {person.name
-                        .split(' ')
-                        .slice(0, 2)
-                        .map((s) => s[0] ?? '')
-                        .join('')
-                        .toUpperCase()}
-                    </Text>
-                  </View>
+                  <FounderAvatar
+                    name={person.name}
+                    email={person.email}
+                    size={46}
+                    borderRadius={15}
+                    fallbackBg={
+                      person.role === 'founder'
+                        ? GladColors.dark
+                        : GladColors.primarySoft
+                    }
+                    fallbackTextColor={
+                      person.role === 'founder'
+                        ? GladColors.cyanAccent
+                        : GladColors.primaryInk
+                    }
+                  />
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={styles.personName} numberOfLines={1}>
                       {person.name}
@@ -267,7 +257,6 @@ export default function PeopleScreen() {
 
                 <ScalePressable
                   onPress={() => void handleCycleStatus(person)}
-                  disabled={!isFounder && person.id !== user?.id}
                 >
                   <StatusPill
                     label={person.status ?? 'active'}
@@ -397,12 +386,32 @@ export default function PeopleScreen() {
         {selectedPerson ? (
           <>
             <View style={styles.rowBetween}>
-              <View style={{ flex: 1, gap: 6, marginRight: 8 }}>
-                <Text style={styles.sheetTitle}>{selectedPerson.name}</Text>
-                <StatusPill
-                  label={selectedPerson.status ?? 'active'}
-                  tone={statusTone(selectedPerson.status)}
+              <View style={[styles.personLeft, { flex: 1, marginRight: 8 }]}>
+                <FounderAvatar
+                  name={selectedPerson.name}
+                  email={selectedPerson.email}
+                  size={48}
+                  borderRadius={16}
+                  fallbackBg={
+                    selectedPerson.role === 'founder'
+                      ? GladColors.dark
+                      : GladColors.primarySoft
+                  }
+                  fallbackTextColor={
+                    selectedPerson.role === 'founder'
+                      ? GladColors.cyanAccent
+                      : GladColors.primaryInk
+                  }
                 />
+                <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+                  <Text style={styles.sheetTitle} numberOfLines={1}>
+                    {selectedPerson.name}
+                  </Text>
+                  <StatusPill
+                    label={selectedPerson.status ?? 'active'}
+                    tone={statusTone(selectedPerson.status)}
+                  />
+                </View>
               </View>
               <Pressable onPress={() => setSelectedPerson(null)} style={styles.closeBtn}>
                 <Ionicons name="close" size={20} color={GladColors.fg} />
@@ -419,12 +428,10 @@ export default function PeopleScreen() {
                 <DetailRow label="Title" value={selectedPerson.title} />
                 <DetailRow label="Organization" value={selectedPerson.org_name} />
                 <DetailRow label="Email" value={selectedPerson.email} />
-                {isFounder ? (
-                  <DetailRow
-                    label="Workload"
-                    value={`${selectedPerson.open_tasks ?? 0} tasks · ${selectedPerson.project_count ?? 0} builds`}
-                  />
-                ) : null}
+                <DetailRow
+                  label="Workload"
+                  value={`${selectedPerson.open_tasks ?? 0} tasks · ${selectedPerson.project_count ?? 0} builds`}
+                />
               </View>
 
               {selectedPerson.focus_area ? (
@@ -435,9 +442,8 @@ export default function PeopleScreen() {
                 </View>
               ) : null}
 
-              {(isFounder || selectedPerson.id === user?.id) ? (
-                <View style={styles.chipWrap}>
-                  {STATUS_CYCLE.map((st) => (
+              <View style={styles.chipWrap}>
+                {STATUS_CYCLE.map((st) => (
                     <ScalePressable
                       key={st}
                       onPress={() => void handleSetStatus(selectedPerson, st)}
@@ -457,9 +463,8 @@ export default function PeopleScreen() {
                         {st}
                       </Text>
                     </ScalePressable>
-                  ))}
-                </View>
-              ) : null}
+                ))}
+              </View>
             </ScrollView>
           </>
         ) : null}

@@ -51,7 +51,10 @@ function readStoredSession(): StoredSession | null {
       if (!raw) return null;
       parsed = JSON.parse(raw) as StoredSession;
     }
-    if (!parsed?.token || !parsed?.user?.email) return null;
+    if (!parsed?.token || !parsed?.user?.email || parsed.user.role !== 'founder') {
+      writeStoredSession(null);
+      return null;
+    }
     // Discard sessions created against another server/environment (e.g. local dev vs deployed preview).
     if (!parsed.apiBaseUrl || parsed.apiBaseUrl !== expectedUrl) {
       writeStoredSession(null);
@@ -101,7 +104,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const res = await gladApi.getAccounts();
       setApiBaseUrl(currentUrl);
-      setAccounts(res.accounts);
+      setAccounts(res.accounts.filter((a) => a.role === 'founder'));
       setIsConnected(true);
       setError(null);
       return true;
@@ -130,7 +133,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .then(async (res) => {
         if (!active) return;
         setApiBaseUrl(currentUrl);
-        setAccounts(res.accounts);
+        setAccounts(res.accounts.filter((a) => a.role === 'founder'));
         setIsConnected(true);
         setError(null);
 
@@ -177,6 +180,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signIn = useCallback(async (email: string) => {
     const res = await gladApi.login(email);
+    if (res.user.role !== 'founder') {
+      throw new Error('Founder access only. Client login is disabled.');
+    }
     const activeUrl = getApiBaseUrl();
     setApiBaseUrl(activeUrl);
     setUser(res.user);
@@ -264,4 +270,8 @@ export function useAuth(): AuthContextValue {
     throw new Error('useAuth must be used inside AuthProvider');
   }
   return ctx;
+}
+
+export function useOptionalAuth(): AuthContextValue | null {
+  return useContext(AuthContext);
 }

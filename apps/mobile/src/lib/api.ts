@@ -446,25 +446,7 @@ export interface FounderDashboardResponse {
   recentTasks?: TaskItem[];
 }
 
-export interface ClientDashboardResponse {
-  role: 'client';
-  projects: ProjectSummary[];
-  pendingReviews: {
-    id: string;
-    project_id: string;
-    project_name: string;
-    gate_order: number;
-    phase_label: string;
-    title: string;
-    status: 'pending' | 'in_review' | 'approved';
-    deliverable_url: string | null;
-  }[];
-  recentUpdates: PartnerUpdate[];
-  tasks?: TaskItem[];
-  recentDailyUpdates?: DailyUpdateItem[];
-}
-
-export type DashboardResponse = FounderDashboardResponse | ClientDashboardResponse;
+export type DashboardResponse = FounderDashboardResponse;
 
 export class ApiHttpError extends Error {
   status: number;

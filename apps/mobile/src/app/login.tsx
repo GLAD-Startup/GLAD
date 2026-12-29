@@ -22,10 +22,12 @@ import Animated, {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
+import { Image as ExpoImage } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import {
   BottomSheetModal,
   BrandLogo,
+  FounderAvatar,
   ScalePressable,
   StatusPill,
   useKeyboardShift,
@@ -40,7 +42,9 @@ import {
   normalizeApiUrl,
 } from '@/lib/api';
 
-const SEEDED_ACCOUNTS: AppUser[] = [
+const LOGIN_HERO_ANIM = require('../../assets/gemini_generated_video_9b54eb47.webp');
+
+const SEEDED_FOUNDERS: AppUser[] = [
   {
     id: 'seed-arjun',
     email: 'arjun@gladstudio.net',
@@ -73,37 +77,7 @@ const SEEDED_ACCOUNTS: AppUser[] = [
     title: 'COO & Operations',
     org_name: 'GLAD Studio',
   },
-  {
-    id: 'seed-yamuna',
-    email: 'ops@shriyamunainfra.com',
-    name: 'Shri Yamuna Infra Team',
-    role: 'client',
-    title: 'Partner Stakeholder',
-    org_name: 'Shri Yamuna Infra',
-  },
-  {
-    id: 'seed-prayas',
-    email: 'team@prayasngo.org',
-    name: 'Prayas NGO Coordinators',
-    role: 'client',
-    title: 'Program Admin',
-    org_name: 'Prayas NGO',
-  },
-  {
-    id: 'seed-settledesk',
-    email: 'brokers@settledesk.in',
-    name: 'SettleDesk Operations',
-    role: 'client',
-    title: 'Brokerage Network Lead',
-    org_name: 'Commercial Brokerage',
-  },
 ];
-
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/);
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase();
-}
 
 export default function LoginScreen() {
   const {
@@ -137,10 +111,10 @@ export default function LoginScreen() {
   const [serverDraft, setServerDraft] = useState(apiBaseUrl);
   const [testingServer, setTestingServer] = useState(false);
 
-  const directory = useMemo(
-    () => (accounts.length > 0 ? accounts : SEEDED_ACCOUNTS),
-    [accounts]
-  );
+  const directory = useMemo(() => {
+    const founders = accounts.filter((acc) => acc.role === 'founder');
+    return founders.length > 0 ? founders : SEEDED_FOUNDERS;
+  }, [accounts]);
   const matchedAccount = useMemo(() => {
     const cleaned = email.trim().toLowerCase();
     if (!cleaned) return null;
@@ -152,35 +126,11 @@ export default function LoginScreen() {
     return atIdx > 0 && cleaned.indexOf('.', atIdx) > atIdx + 1;
   }, [email]);
 
-  const auraFloat = useSharedValue(0);
-  const auraCounter = useSharedValue(0);
-  const logoBreath = useSharedValue(0);
   const inputFocusSv = useSharedValue(0);
   const validEmailSv = useSharedValue(0);
   const statusPulse = useSharedValue(0);
 
   useEffect(() => {
-    auraFloat.set(
-      withRepeat(
-        withTiming(1, { duration: 4800, easing: Easing.inOut(Easing.sin) }),
-        -1,
-        true
-      )
-    );
-    auraCounter.set(
-      withRepeat(
-        withTiming(1, { duration: 6200, easing: Easing.inOut(Easing.sin) }),
-        -1,
-        true
-      )
-    );
-    logoBreath.set(
-      withRepeat(
-        withTiming(1, { duration: 3200, easing: Easing.inOut(Easing.sin) }),
-        -1,
-        true
-      )
-    );
     statusPulse.set(
       withRepeat(
         withTiming(1, { duration: 1800, easing: Easing.inOut(Easing.sin) }),
@@ -188,7 +138,7 @@ export default function LoginScreen() {
         true
       )
     );
-  }, [auraFloat, auraCounter, logoBreath, statusPulse]);
+  }, [statusPulse]);
 
   useEffect(() => {
     inputFocusSv.set(
@@ -208,46 +158,16 @@ export default function LoginScreen() {
     );
   }, [emailLooksValid, validEmailSv]);
 
-  const glowPrimaryStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: interpolate(auraFloat.get(), [0, 1], [-12, 20]) },
-      { translateY: interpolate(auraFloat.get(), [0, 1], [-10, 18]) },
-      { scale: interpolate(auraFloat.get(), [0, 1], [0.96, 1.06]) },
-    ],
-  }));
-
-  const glowVioletStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: interpolate(auraCounter.get(), [0, 1], [14, -18]) },
-      { translateY: interpolate(auraCounter.get(), [0, 1], [-8, 16]) },
-      { scale: interpolate(auraCounter.get(), [0, 1], [1.04, 0.95]) },
-    ],
-  }));
-
-  const glowCyanStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(logoBreath.get(), [0, 1], [0.65, 1]),
-    transform: [
-      { scale: interpolate(logoBreath.get(), [0, 1], [0.95, 1.08]) },
-    ],
-  }));
-
-  const logoRingStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(logoBreath.get(), [0, 1], [0.45, 0.95]),
-    transform: [
-      { scale: interpolate(logoBreath.get(), [0, 1], [0.98, 1.07]) },
-    ],
-  }));
-
   const inputShellAnimStyle = useAnimatedStyle(() => ({
     backgroundColor: interpolateColor(
       inputFocusSv.get(),
       [0, 1],
-      [GladColors.bg, '#FFFFFF']
+      ['#F8FAFC', '#FFFFFF']
     ),
     borderColor: interpolateColor(
       inputFocusSv.get(),
       [0, 1],
-      [GladColors.lineSolid, GladColors.primary]
+      [GladColors.lineSolid, '#060914']
     ),
   }));
 
@@ -315,98 +235,95 @@ export default function LoginScreen() {
 
   return (
     <View style={styles.root}>
-      {/* Dynamic Atmospheric Blue/Violet Glows matching the GLAD logo */}
-      <Animated.View style={[styles.glowPrimary, glowPrimaryStyle]} pointerEvents="none" />
-      <Animated.View style={[styles.glowViolet, glowVioletStyle]} pointerEvents="none" />
-      <Animated.View style={[styles.glowCyan, glowCyanStyle]} pointerEvents="none" />
-
       <SafeAreaView style={styles.safe}>
         <Pressable style={styles.flex} onPress={Keyboard.dismiss}>
           <View style={styles.content}>
-            {/* Top Minimal Brand Lockup */}
+            {/* Top Editorial Bar: Small Brand Lockup */}
             <Animated.View
-              entering={FadeInDown.duration(320).easing(Easing.out(Easing.cubic))}
-              style={styles.topBrand}
+              entering={FadeInDown.duration(280).easing(Easing.out(Easing.cubic))}
+              style={styles.topHeaderBar}
             >
-              <View style={styles.logoHaloWrap}>
-                <Animated.View style={[styles.logoHaloRing, logoRingStyle]} />
-                <BrandLogo size={56} />
+              <View style={styles.topBrandLeft}>
+                <BrandLogo size={26} />
+                <Text style={styles.brandName}>GLAD Studio</Text>
               </View>
-              <Text style={styles.brandName}>GLAD Studio</Text>
             </Animated.View>
 
-            {/* Center Minimal Auth Form */}
+            {/* Left-Aligned Display Headline */}
             <Animated.View
-              entering={FadeInDown.delay(80).duration(340).easing(Easing.out(Easing.cubic))}
-              layout={LinearTransition.duration(220).easing(Easing.out(Easing.cubic))}
-              style={[styles.centerBlock, mainShiftStyle]}
+              entering={FadeInDown.delay(45).duration(300).easing(Easing.out(Easing.cubic))}
+              style={styles.editorialHeader}
             >
               <Text style={styles.headline}>
                 {matchedAccount
-                  ? `Hi, ${matchedAccount.name.split(' ')[0]}`
-                  : 'Welcome back'}
+                  ? `Welcome,\n${matchedAccount.name.split(' ')[0]}!`
+                  : 'Welcome\nback!'}
               </Text>
-              <Text style={styles.subheadline}>
+              <Text style={styles.subheadline} numberOfLines={2}>
                 {matchedAccount
                   ? `${matchedAccount.title} · ${matchedAccount.org_name}`
-                  : 'Enter your studio or client email to open your workspace.'}
+                  : "Let's build & ship together."}
               </Text>
+            </Animated.View>
 
-              {matchedAccount ? (
-                <Animated.View
-                  entering={FadeIn.duration(200)}
-                  style={styles.matchedPreviewPill}
-                >
-                  <View
-                    style={[
-                      styles.matchedAvatar,
-                      matchedAccount.role === 'founder'
-                        ? styles.avatarFounder
-                        : styles.avatarClient,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.matchedAvatarText,
-                        matchedAccount.role === 'founder'
-                          ? styles.avatarTextFounder
-                          : styles.avatarTextClient,
-                      ]}
-                    >
-                      {getInitials(matchedAccount.name)}
-                    </Text>
+            {/* Center Looping Transparent GLAD Brand Animation */}
+            <View pointerEvents="none" style={styles.videoStage}>
+              <ExpoImage
+                source={LOGIN_HERO_ANIM}
+                style={styles.heroVideo}
+                contentFit="contain"
+                autoplay
+                cachePolicy="none"
+                useAppleWebpCodec={false}
+              />
+            </View>
+
+            {/* Bottom Action Stack */}
+            <Animated.View
+              entering={FadeInDown.delay(90).duration(320).easing(Easing.out(Easing.cubic))}
+              layout={LinearTransition.duration(200).easing(Easing.out(Easing.cubic))}
+              style={[styles.bottomStack, mainShiftStyle]}
+            >
+              {/* Floating Info / Founder Accounts Card */}
+              <ScalePressable
+                onPress={() => {
+                  Keyboard.dismiss();
+                  setAccountsSheetOpen(true);
+                }}
+                style={styles.floatingInfoCard}
+              >
+                {matchedAccount ? (
+                  <FounderAvatar
+                    name={matchedAccount.name}
+                    email={matchedAccount.email}
+                    size={38}
+                    borderRadius={19}
+                  />
+                ) : (
+                  <View style={[styles.floatingThumb, styles.floatingThumbGlass]}>
+                    <Ionicons name="sparkles-outline" size={18} color="#E11D48" />
                   </View>
-                  <Text style={styles.matchedPreviewText} numberOfLines={1}>
-                    {matchedAccount.name}
+                )}
+                <View style={styles.floatingCopy}>
+                  <Text style={styles.floatingTitle} numberOfLines={1}>
+                    {matchedAccount ? matchedAccount.name : 'Founder Accounts'}
                   </Text>
-                  <View
-                    style={[
-                      styles.roleTag,
-                      matchedAccount.role === 'founder'
-                        ? styles.roleTagDark
-                        : styles.roleTagBlue,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.roleTagText,
-                        matchedAccount.role === 'founder'
-                          ? styles.roleTagTextDark
-                          : styles.roleTagTextBlue,
-                      ]}
-                    >
-                      {matchedAccount.role === 'founder' ? 'Founder' : 'Client'}
-                    </Text>
-                  </View>
-                </Animated.View>
-              ) : null}
+                  <Text style={styles.floatingSub} numberOfLines={1}>
+                    {matchedAccount
+                      ? `${matchedAccount.title} · Tap to switch partner`
+                      : 'Tap to pick a founding partner'}
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={17} color={GladColors.fgMuted} />
+              </ScalePressable>
 
+              {/* Email Pill Input + Pitch-Black CTA */}
               <View ref={mainFormRef} collapsable={false} style={styles.formStack}>
                 <Animated.View style={[styles.inputShell, inputShellAnimStyle]}>
                   <Ionicons
                     name="mail-outline"
                     size={18}
-                    color={emailFocused ? GladColors.primary : GladColors.fgMuted}
+                    color={emailFocused ? '#060914' : GladColors.fgMuted}
                   />
                   <TextInput
                     value={email}
@@ -457,7 +374,7 @@ export default function LoginScreen() {
                       <Text style={styles.ctaText}>
                         {matchedAccount
                           ? `Continue as ${matchedAccount.name.split(' ')[0]}`
-                          : 'Continue'}
+                          : 'Get started'}
                       </Text>
                       <Animated.View style={ctaArrowStyle}>
                         <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
@@ -486,31 +403,15 @@ export default function LoginScreen() {
                   </Animated.View>
                 ) : null}
               </View>
-            </Animated.View>
 
-            {/* Minimal Bottom Actions */}
-            <Animated.View
-              entering={FadeIn.delay(200).duration(360)}
-              style={styles.bottomLinks}
-            >
-              <ScalePressable
-                onPress={() => {
-                  Keyboard.dismiss();
-                  setAccountsSheetOpen(true);
-                }}
-                style={styles.bottomPill}
-              >
-                <Ionicons name="people-outline" size={15} color={GladColors.primary} />
-                <Text style={styles.bottomPillText}>Quick Demo Accounts</Text>
-              </ScalePressable>
-
-              <ScalePressable
+              {/* Minimal Bottom Footer */}
+              <Pressable
                 onPress={() => {
                   Keyboard.dismiss();
                   setServerDraft(apiBaseUrl);
                   setServerSheetOpen(true);
                 }}
-                style={styles.bottomPill}
+                style={styles.footerInlineBtn}
               >
                 <Animated.View
                   style={[
@@ -519,16 +420,17 @@ export default function LoginScreen() {
                     { backgroundColor: isConnected ? '#10B981' : '#F59E0B' },
                   ]}
                 />
-                <Text style={styles.bottomPillText}>
-                  {isConnected ? 'API Online' : 'Server Setup'}
+                <Text style={styles.footerMutedText}>
+                  {isConnected ? 'API Online · ' : 'API Offline · '}
                 </Text>
-              </ScalePressable>
+                <Text style={styles.footerBoldLink}>Configure server</Text>
+              </Pressable>
             </Animated.View>
           </View>
         </Pressable>
       </SafeAreaView>
 
-      {/* Bottom Sheet: Demo Accounts */}
+      {/* Bottom Sheet: Founder Accounts */}
       <BottomSheetModal
         visible={accountsSheetOpen}
         onClose={() => setAccountsSheetOpen(false)}
@@ -537,11 +439,11 @@ export default function LoginScreen() {
       >
         <View style={styles.sheetHeader}>
               <View>
-                <Text style={styles.sheetTitle}>Workspace Accounts</Text>
+                <Text style={styles.sheetTitle}>Founder Accounts</Text>
                 <Text style={styles.sheetSubtitle}>
                   {isConnected
-                    ? 'Tap any profile to sign in immediately'
-                    : 'Tap any profile to fill its email'}
+                    ? 'Tap a partner profile to sign in immediately'
+                    : 'Tap a partner profile to fill its email'}
                 </Text>
               </View>
               <Pressable
@@ -556,61 +458,39 @@ export default function LoginScreen() {
               showsVerticalScrollIndicator={false}
               contentContainerStyle={styles.sheetList}
             >
-              {directory.map((acc) => {
-                const isFounder = acc.role === 'founder';
-                return (
-                  <ScalePressable
-                    key={acc.id}
-                    onPress={() => {
-                      setEmail(acc.email);
-                      setAccountsSheetOpen(false);
-                      if (isConnected) {
-                        void handleSignIn(acc.email);
-                      } else {
-                        toast.info(`Filled ${acc.email}`);
-                      }
-                    }}
-                    style={styles.accountRow}
-                  >
-                    <View
-                      style={[
-                        styles.avatar,
-                        isFounder ? styles.avatarFounder : styles.avatarClient,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.avatarText,
-                          isFounder ? styles.avatarTextFounder : styles.avatarTextClient,
-                        ]}
-                      >
-                        {getInitials(acc.name)}
-                      </Text>
-                    </View>
-                    <View style={styles.accountInfo}>
-                      <Text style={styles.accountName}>{acc.name}</Text>
-                      <Text style={styles.accountMeta}>
-                        {acc.title} · {acc.email}
-                      </Text>
-                    </View>
-                    <View
-                      style={[
-                        styles.roleTag,
-                        isFounder ? styles.roleTagDark : styles.roleTagBlue,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.roleTagText,
-                          isFounder ? styles.roleTagTextDark : styles.roleTagTextBlue,
-                        ]}
-                      >
-                        {isFounder ? 'Founder' : 'Client'}
-                      </Text>
-                    </View>
-                  </ScalePressable>
-                );
-              })}
+              {directory.map((acc) => (
+                <ScalePressable
+                  key={acc.id}
+                  onPress={() => {
+                    setEmail(acc.email);
+                    setAccountsSheetOpen(false);
+                    if (isConnected) {
+                      void handleSignIn(acc.email);
+                    } else {
+                      toast.info(`Filled ${acc.email}`);
+                    }
+                  }}
+                  style={styles.accountRow}
+                >
+                  <FounderAvatar
+                    name={acc.name}
+                    email={acc.email}
+                    size={44}
+                    borderRadius={14}
+                  />
+                  <View style={styles.accountInfo}>
+                    <Text style={styles.accountName}>{acc.name}</Text>
+                    <Text style={styles.accountMeta}>
+                      {acc.title} · {acc.email}
+                    </Text>
+                  </View>
+                  <View style={[styles.roleTag, styles.roleTagDark]}>
+                    <Text style={[styles.roleTagText, styles.roleTagTextDark]}>
+                      Founder
+                    </Text>
+                  </View>
+                </ScalePressable>
+              ))}
             </ScrollView>
       </BottomSheetModal>
 
@@ -786,126 +666,120 @@ const styles = StyleSheet.create({
   safe: {
     flex: 1,
   },
-  glowPrimary: {
-    position: 'absolute',
-    top: -140,
-    left: -70,
-    width: 380,
-    height: 380,
-    borderRadius: 999,
-    backgroundColor: 'rgba(37, 99, 235, 0.08)',
-  },
-  glowViolet: {
-    position: 'absolute',
-    top: -90,
-    right: -110,
-    width: 340,
-    height: 340,
-    borderRadius: 999,
-    backgroundColor: 'rgba(109, 40, 217, 0.06)',
-  },
-  glowCyan: {
-    position: 'absolute',
-    top: 80,
-    alignSelf: 'center',
-    width: 260,
-    height: 200,
-    borderRadius: 999,
-    backgroundColor: 'rgba(56, 189, 248, 0.07)',
-  },
   content: {
     flex: 1,
     paddingHorizontal: 24,
-    paddingTop: 28,
-    paddingBottom: 24,
+    paddingTop: 12,
+    paddingBottom: 18,
     justifyContent: 'space-between',
   },
-  topBrand: {
+  topHeaderBar: {
+    flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    marginTop: 12,
+    justifyContent: 'space-between',
   },
-  logoHaloWrap: {
+  topBrandLeft: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-  },
-  logoHaloRing: {
-    position: 'absolute',
-    width: 72,
-    height: 72,
-    borderRadius: 24,
-    backgroundColor: 'rgba(37, 99, 235, 0.08)',
-    borderWidth: 1,
-    borderColor: 'rgba(37, 99, 235, 0.14)',
+    gap: 8,
   },
   brandName: {
     fontFamily: GladFonts.semibold,
-    fontSize: 16,
-    letterSpacing: 0.3,
-    color: GladColors.fg,
+    fontSize: 15,
+    letterSpacing: -0.2,
+    color: '#060914',
   },
-  centerBlock: {
-    gap: 10,
-    marginBottom: 24,
-  },
-  matchedPreviewPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'center',
-    gap: 8,
-    backgroundColor: GladColors.surface,
-    borderWidth: 1,
-    borderColor: GladColors.lineSolid,
-    borderRadius: GladRadii.pill,
-    paddingLeft: 6,
-    paddingRight: 10,
-    paddingVertical: 5,
-    marginBottom: 4,
-    maxWidth: '100%',
-  },
-  matchedAvatar: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  matchedAvatarText: {
-    fontFamily: GladFonts.bold,
-    fontSize: 10.5,
-  },
-  matchedPreviewText: {
-    fontFamily: GladFonts.semibold,
-    fontSize: 12.5,
-    color: GladColors.fg,
-    flexShrink: 1,
+  editorialHeader: {
+    gap: 6,
+    marginTop: 10,
   },
   headline: {
     fontFamily: GladFonts.bold,
-    fontSize: 32,
-    letterSpacing: -1,
-    color: GladColors.fg,
-    textAlign: 'center',
+    fontSize: 42,
+    lineHeight: 46,
+    letterSpacing: -1.6,
+    color: '#060914',
   },
   subheadline: {
     fontFamily: GladFonts.regular,
-    fontSize: 14.5,
+    fontSize: 15,
     lineHeight: 21,
     color: GladColors.fgMuted,
-    textAlign: 'center',
-    marginBottom: 14,
-    paddingHorizontal: 10,
+  },
+  videoStage: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 165,
+  },
+  heroVideo: {
+    width: '90%',
+    maxWidth: 320,
+    aspectRatio: 560 / 434,
+  },
+  bottomStack: {
+    gap: 10,
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
+    paddingTop: 6,
+  },
+  floatingInfoCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    borderWidth: 1,
+    borderColor: GladColors.lineSolid,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.05,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 2,
+  },
+  floatingThumb: {
+    width: 40,
+    height: 40,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  floatingThumbGlass: {
+    backgroundColor: '#FFF1F2',
+    borderWidth: 1,
+    borderColor: '#FECDD3',
+  },
+  floatingCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 1,
+  },
+  floatingTitle: {
+    fontFamily: GladFonts.bold,
+    fontSize: 13.5,
+    color: '#060914',
+  },
+  floatingSub: {
+    fontFamily: GladFonts.regular,
+    fontSize: 12,
+    color: GladColors.fgMuted,
+  },
+  matchedAvatarText: {
+    fontFamily: GladFonts.bold,
+    fontSize: 13,
   },
   formStack: {
-    gap: 12,
+    gap: 10,
   },
   inputShell: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    height: 54,
+    height: 52,
     borderRadius: GladRadii.pill,
-    backgroundColor: GladColors.bg,
+    backgroundColor: '#F8FAFC',
     borderWidth: 1,
     borderColor: GladColors.lineSolid,
     paddingHorizontal: 18,
@@ -914,20 +788,20 @@ const styles = StyleSheet.create({
     flex: 1,
     fontFamily: GladFonts.medium,
     fontSize: 15,
-    color: GladColors.fg,
+    color: '#060914',
     paddingVertical: 0,
   },
   ctaButton: {
     height: 54,
     borderRadius: GladRadii.pill,
-    backgroundColor: GladColors.primary,
+    backgroundColor: '#060914',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#2563EB',
-    shadowOpacity: 0.25,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 4,
+    shadowColor: '#060914',
+    shadowOpacity: 0.16,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 3,
   },
   ctaInner: {
     flexDirection: 'row',
@@ -945,7 +819,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingTop: 4,
+    paddingTop: 2,
     paddingHorizontal: 8,
   },
   inlineErrorText: {
@@ -961,28 +835,22 @@ const styles = StyleSheet.create({
     textDecorationLine: 'underline',
     marginLeft: 4,
   },
-  bottomLinks: {
+  footerInlineBtn: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'center',
-    alignItems: 'center',
-    gap: 10,
-    flexWrap: 'wrap',
+    paddingVertical: 6,
+    gap: 5,
   },
-  bottomPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: GladRadii.pill,
-    backgroundColor: GladColors.bg,
-    borderWidth: 1,
-    borderColor: GladColors.lineSolid,
-  },
-  bottomPillText: {
-    fontFamily: GladFonts.medium,
+  footerMutedText: {
+    fontFamily: GladFonts.regular,
     fontSize: 12.5,
-    color: GladColors.fg,
+    color: GladColors.fgMuted,
+  },
+  footerBoldLink: {
+    fontFamily: GladFonts.bold,
+    fontSize: 12.5,
+    color: '#060914',
   },
   statusDot: {
     width: 7,

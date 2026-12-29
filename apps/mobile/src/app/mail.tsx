@@ -88,9 +88,8 @@ function extractSenderName(raw: string): string {
 }
 
 export default function StudioMailScreen() {
-  const { token, user } = useAuth();
+  const { token } = useAuth();
   const toast = useToast();
-  const isFounder = user?.role === 'founder';
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { scrollY, scrollHandler, headerHeight, setHeaderHeight } = useCollapsingHeader();
@@ -138,7 +137,7 @@ export default function StudioMailScreen() {
 
   const loadMail = useCallback(
     async (isRefresh = false) => {
-      if (!token || !isFounder) return;
+      if (!token) return;
       if (isRefresh) setRefreshing(true);
       else setLoading(true);
       try {
@@ -168,7 +167,7 @@ export default function StudioMailScreen() {
         setRefreshing(false);
       }
     },
-    [token, isFounder, mailbox, folder, searchQuery, toast]
+    [token, mailbox, folder, searchQuery, toast]
   );
 
   useFocusEffect(
@@ -334,22 +333,6 @@ export default function StudioMailScreen() {
       setSendingCompose(false);
     }
   };
-
-  if (!isFounder) {
-    return (
-      <SafeAreaView style={styles.safe} edges={['top']}>
-        <View style={styles.body}>
-          <BrandHeader
-            fixed
-            onBack={() => router.back()}
-            eyebrow="Restricted"
-            title="Studio Mail"
-            subtitle="Founder access is required to read studio mailboxes."
-          />
-        </View>
-      </SafeAreaView>
-    );
-  }
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>

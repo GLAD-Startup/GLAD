@@ -184,23 +184,14 @@ export default function ProjectsScreen() {
           onSync={() => void load(true)}
           isSyncing={refreshing}
           eyebrow="Delivery Pipeline"
-          title={user?.role === 'founder' ? 'Client Builds' : 'Your Builds'}
+          title="Client Builds"
           subtitle="Weekly milestone gates, live staging previews & QA status."
-          rightAction={
-            isFounder
-              ? {
-                  icon: 'add',
-                  onPress: () => setComposerOpen(true),
-                  variant: 'primary',
-                  accessibilityLabel: 'Create project',
-                }
-              : undefined
-          }
-          rightBadge={
-            !isFounder
-              ? { label: `${projects.length} Builds`, tone: 'primary' }
-              : undefined
-          }
+          rightAction={{
+            icon: 'add',
+            onPress: () => setComposerOpen(true),
+            variant: 'primary',
+            accessibilityLabel: 'Create project',
+          }}
         />
         <Animated.ScrollView
           onScroll={scrollHandler}

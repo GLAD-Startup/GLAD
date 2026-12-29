@@ -102,10 +102,9 @@ function getSlaBadge(slaIso: string, status: LeadItem['status']) {
 }
 
 export default function LeadsScreen() {
-  const { user, token, refreshAccounts } = useAuth();
+  const { user, token } = useAuth();
   const toast = useToast();
   const insets = useSafeAreaInsets();
-  const isFounder = user?.role === 'founder';
   const { scrollY, headerHeight, setHeaderHeight } = useCollapsingHeader();
 
   const [leads, setLeads] = useState<LeadItem[]>([]);
@@ -115,18 +114,17 @@ export default function LeadsScreen() {
   const [refreshing, setRefreshing] = useState(false);
 
   const [showComposer, setShowComposer] = useState(false);
-  const [name, setName] = useState(user?.name ?? '');
-  const [email, setEmail] = useState(user?.email ?? '');
-  const [company, setCompany] = useState(user?.org_name ?? '');
-  const [budget, setBudget] = useState(BUDGET_TIERS[1]);
-  const [timeline, setTimeline] = useState('Within 4 weeks');
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [company, setCompany] = useState('');
+  const [budget] = useState(BUDGET_TIERS[1]);
+  const [timeline] = useState('Within 4 weeks');
   const [description, setDescription] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [submittedNotice, setSubmittedNotice] = useState<string | null>(null);
 
   const load = useCallback(
     async (isRefresh = false) => {
-      if (!token || !isFounder) return;
+      if (!token || user?.role !== 'founder') return;
       if (isRefresh) setRefreshing(true);
       else setLoading(true);
       try {
@@ -142,7 +140,7 @@ export default function LeadsScreen() {
         setRefreshing(false);
       }
     },
-    [token, isFounder, toast]
+    [token, user?.role, toast]
   );
 
   useFocusEffect(
@@ -177,9 +175,9 @@ export default function LeadsScreen() {
 
   const handleCreateBrief = async () => {
     const cleanDesc = description.trim();
-    const cleanEmail = (isFounder ? email : user?.email ?? email).trim();
-    const cleanName = (isFounder ? name : user?.name ?? name).trim();
-    const cleanCompany = (isFounder ? company : user?.org_name ?? company).trim();
+    const cleanEmail = email.trim();
+    const cleanName = name.trim();
+    const cleanCompany = company.trim();
 
     if (!cleanName || !cleanEmail || cleanDesc.length < 10) {
       toast.error('Incomplete brief', 'Add contact details and at least 10 characters on scope.');
@@ -187,7 +185,6 @@ export default function LeadsScreen() {
     }
 
     setSubmitting(true);
-    setSubmittedNotice(null);
     try {
       const res = await gladApi.createLead({
         name: cleanName,
@@ -196,145 +193,21 @@ export default function LeadsScreen() {
         budgetRange: budget,
         desiredTimeline: timeline,
         projectDescription: cleanDesc,
-        source: isFounder ? 'manual' : 'mobile_app',
+        source: 'manual',
       });
-      if (isFounder) {
-        setLeads((prev) => [res.lead, ...prev]);
-        setShowComposer(false);
-        toast.success(`Added lead ${res.lead.name}`);
-      } else {
-        setSubmittedNotice(
-          'Your scope brief has entered the Vrindavan founder queue. Guaranteed reply in < 24h.'
-        );
-        toast.success('Scope brief sent');
-      }
+      setLeads((prev) => [res.lead, ...prev]);
+      setShowComposer(false);
+      setName('');
+      setEmail('');
+      setCompany('');
       setDescription('');
+      toast.success(`Added lead ${res.lead.name}`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to submit brief');
     } finally {
       setSubmitting(false);
     }
   };
-
-  if (!isFounder) {
-    return (
-      <SafeAreaView style={styles.safe} edges={['top']}>
-        <View style={styles.body}>
-          <BrandHeader
-            fixed
-            scrollY={scrollY}
-            onHeightChange={setHeaderHeight}
-            onSync={() => {
-              setRefreshing(true);
-              void refreshAccounts().finally(() => setRefreshing(false));
-            }}
-            isSyncing={refreshing}
-            eyebrow="New Engagement"
-            title="Scope a Build"
-            subtitle="Direct brief into our founding partner queue — prototype by Week 2."
-            rightBadge={{ label: '< 24h Reply', tone: 'primary' }}
-          />
-          <KeyboardAwareScrollView
-            scrollY={scrollY}
-            basePaddingBottom={120}
-            contentContainerStyle={[
-              styles.container,
-              { paddingTop: headerHeight + 10 },
-            ]}
-            showsVerticalScrollIndicator={false}
-          >
-
-          {submittedNotice ? (
-            <AnimatedSection style={styles.successBanner}>
-              <Ionicons name="checkmark-circle" size={18} color={GladColors.success} />
-              <Text style={styles.successText}>{submittedNotice}</Text>
-            </AnimatedSection>
-          ) : (
-            <AnimatedSection delay={35} style={styles.spotlightCard}>
-              <View style={[styles.spotlightThumb, { backgroundColor: '#EAF3FC' }]}>
-                <Image
-                  source={LEAD_RADAR_ART}
-                  resizeMode="cover"
-                  style={styles.spotlightThumbImg}
-                />
-              </View>
-              <View style={styles.spotlightCopy}>
-                <Text style={styles.spotlightTitle}>Direct Founder Queue</Text>
-                <Text style={styles.spotlightSub} numberOfLines={2}>
-                  Clickable prototype by Week 2 · Guaranteed &lt;24h reply
-                </Text>
-              </View>
-            </AnimatedSection>
-          )}
-
-          <AnimatedSection delay={60} style={styles.card}>
-            <Text style={styles.cardTitle}>Engagement Tier</Text>
-            <View style={styles.tierList}>
-              {BUDGET_TIERS.map((tier) => {
-                const active = budget === tier;
-                return (
-                  <ScalePressable
-                    key={tier}
-                    onPress={() => setBudget(tier)}
-                    style={[styles.tierChip, active && styles.tierChipActive]}
-                  >
-                    <Text style={[styles.tierChipText, active && styles.tierChipTextActive]}>
-                      {tier}
-                    </Text>
-                    {active && <Ionicons name="checkmark-circle" size={17} color="#FFFFFF" />}
-                  </ScalePressable>
-                );
-              })}
-            </View>
-
-            <Text style={styles.fieldLabel}>Target Timeline</Text>
-            <KeyboardField>
-              {(onFieldFocus) => (
-                <TextInput
-                  value={timeline}
-                  onFocus={onFieldFocus}
-                  onChangeText={setTimeline}
-                  placeholder="e.g. Q1 launch / Within 4 weeks"
-                  placeholderTextColor={GladColors.fgDim}
-                  style={styles.input}
-                />
-              )}
-            </KeyboardField>
-
-            <Text style={styles.fieldLabel}>What are we building?</Text>
-            <KeyboardField>
-              {(onFieldFocus) => (
-                <TextInput
-                  value={description}
-                  onFocus={onFieldFocus}
-                  onChangeText={setDescription}
-                  placeholder="Describe the mobile workflow, AI assistant, or CRM module..."
-                  placeholderTextColor={GladColors.fgDim}
-                  multiline
-                  style={[styles.input, styles.textArea]}
-                />
-              )}
-            </KeyboardField>
-
-            <ScalePressable
-              onPress={() => {
-                Keyboard.dismiss();
-                void handleCreateBrief();
-              }}
-              disabled={submitting}
-              style={styles.primaryBtn}
-            >
-              <Text style={styles.primaryBtnText}>
-                {submitting ? 'Sending to Partners…' : 'Send Scope Brief'}
-              </Text>
-              <Ionicons name="arrow-forward" size={16} color="#FFFFFF" />
-            </ScalePressable>
-          </AnimatedSection>
-          </KeyboardAwareScrollView>
-        </View>
-      </SafeAreaView>
-    );
-  }
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -568,40 +441,7 @@ export default function LeadsScreen() {
               </Pressable>
             </View>
 
-            {!showComposer ? (
-          <AnimatedSection delay={30}>
-            <ScalePressable
-              onPress={() => setFilter((curr) => (curr === 'new' ? 'all' : 'new'))}
-              style={styles.radarBannerCard}
-            >
-              <Image
-                source={LEAD_RADAR_ART}
-                resizeMode="contain"
-                style={styles.radarBannerImg}
-              />
-              <View style={styles.radarBannerCopy}>
-                <StatusPill
-                  label={
-                    leads.filter((l) => l.status === 'new').length === 0
-                      ? 'SLA Clear'
-                      : `${leads.filter((l) => l.status === 'new').length} Urgent <24h`
-                  }
-                  tone={
-                    leads.filter((l) => l.status === 'new').length === 0
-                      ? 'success'
-                      : 'warning'
-                  }
-                />
-                <Text style={styles.radarBannerTitle}>24h Inbound SLA Radar</Text>
-                <Text style={styles.radarBannerSub} numberOfLines={1}>
-                  Tap to toggle awaiting triage ({leads.length} total)
-                </Text>
-              </View>
-            </ScalePressable>
-          </AnimatedSection>
-        ) : null}
-
-        <ScrollView
+            <ScrollView
               bounces={false}
               showsVerticalScrollIndicator={false}
               contentContainerStyle={styles.sheetScroll}

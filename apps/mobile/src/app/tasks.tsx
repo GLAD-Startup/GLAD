@@ -21,6 +21,7 @@ import {
   BrandHeader,
   CardDetailsButton,
   DetailRow,
+  FounderAvatar,
   ScalePressable,
   StatusPill,
   useCollapsingHeader,
@@ -55,7 +56,6 @@ const NEXT_STATUS: Record<TaskItem['status'], TaskItem['status']> = {
 export default function TasksScreen() {
   const { user, token } = useAuth();
   const toast = useToast();
-  const isFounder = user?.role === 'founder';
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { scrollY, scrollHandler, headerHeight, setHeaderHeight } = useCollapsingHeader();
@@ -82,11 +82,10 @@ export default function TasksScreen() {
 
   const isOwnTask = useCallback(
     (task: TaskItem) =>
-      isFounder &&
       Boolean(task.created_by_name) &&
       task.created_by_name.trim().toLowerCase() ===
         (user?.name ?? '').trim().toLowerCase(),
-    [isFounder, user?.name]
+    [user?.name]
   );
 
   const openCreateTaskSheet = () => {
@@ -125,7 +124,7 @@ export default function TasksScreen() {
         const [taskRes, projRes, usersRes] = await Promise.all([
           gladApi.getTasks(token),
           gladApi.getProjects(token),
-          isFounder ? gladApi.getUsers(token) : Promise.resolve({ users: [] }),
+          gladApi.getUsers(token),
         ]);
         setTasks(taskRes.tasks);
         setProjects(projRes.projects);
@@ -140,7 +139,7 @@ export default function TasksScreen() {
         setRefreshing(false);
       }
     },
-    [token, isFounder, toast]
+    [token, toast]
   );
 
   useFocusEffect(
@@ -171,7 +170,7 @@ export default function TasksScreen() {
   };
 
   const handleSaveTask = async () => {
-    if (!token || !isFounder) return;
+    if (!token) return;
     if (title.trim().length < 2) {
       toast.error('Missing title', 'Enter a task title.');
       return;
@@ -270,17 +269,13 @@ export default function TasksScreen() {
           isSyncing={refreshing}
           eyebrow="Sprint Board"
           title="Tasks"
-          subtitle={`${tasks.filter((t) => t.status !== 'done').length} open tasks · ${isFounder ? 'Tap status pills to advance.' : 'Client portal view.'}`}
-          rightAction={
-            isFounder
-              ? {
-                  icon: 'add',
-                  onPress: openCreateTaskSheet,
-                  variant: 'primary',
-                  accessibilityLabel: 'New task',
-                }
-              : undefined
-          }
+          subtitle={`${tasks.filter((t) => t.status !== 'done').length} open tasks · Tap status pills to advance.`}
+          rightAction={{
+            icon: 'add',
+            onPress: openCreateTaskSheet,
+            variant: 'primary',
+            accessibilityLabel: 'New task',
+          }}
         />
         <Animated.ScrollView
           onScroll={scrollHandler}
@@ -355,10 +350,17 @@ export default function TasksScreen() {
               </Text>
 
               <View style={styles.metaRow}>
-                <Text style={styles.metaText} numberOfLines={1}>
-                  {task.assignee_name}
-                  {task.project_name ? ` · ${task.project_name}` : ' · Studio Internal'}
-                </Text>
+                <View style={styles.assigneeWrap}>
+                  <FounderAvatar
+                    name={task.assignee_name}
+                    size={22}
+                    borderRadius={11}
+                  />
+                  <Text style={styles.metaText} numberOfLines={1}>
+                    {task.assignee_name}
+                    {task.project_name ? ` · ${task.project_name}` : ' · Studio Internal'}
+                  </Text>
+                </View>
                 <CardDetailsButton
                   onPress={() => {
                     setConfirmDelete(false);
@@ -561,7 +563,7 @@ export default function TasksScreen() {
                   label={selectedTask.status.replace('_', ' ')}
                   tone={statusTone(selectedTask.status)}
                 />
-                {!selectedTask.client_visible && isFounder ? (
+                {!selectedTask.client_visible ? (
                   <StatusPill label="Internal" tone="dark" />
                 ) : null}
               </View>
@@ -669,14 +671,14 @@ export default function TasksScreen() {
                     )}
                   </View>
                 </>
-              ) : isFounder ? (
+              ) : (
                 <View style={styles.readOnlyNote}>
                   <Ionicons name="lock-closed-outline" size={14} color={GladColors.fgMuted} />
                   <Text style={styles.readOnlyText}>
                     Created by {selectedTask.created_by_name || 'another founder'} · View only
                   </Text>
                 </View>
-              ) : null}
+              )}
             </ScrollView>
           </>
         ) : null}
@@ -748,6 +750,13 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     borderTopWidth: 1,
     borderTopColor: GladColors.line,
+  },
+  assigneeWrap: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   metaText: {
     fontFamily: GladFonts.medium,

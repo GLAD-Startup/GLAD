@@ -252,7 +252,6 @@ function FloatingRollupTabBar({
 export default function TabsLayout() {
   const { user } = useAuth();
   if (!user) return null;
-  const isFounder = user.role === 'founder';
 
   return (
     <Tabs
@@ -264,10 +263,7 @@ export default function TabsLayout() {
     >
       <Tabs.Screen name="index" options={{ title: 'Cockpit' }} />
       <Tabs.Screen name="projects" options={{ title: 'Delivery' }} />
-      <Tabs.Screen
-        name="leads"
-        options={{ title: isFounder ? 'Leads' : 'Scope' }}
-      />
+      <Tabs.Screen name="leads" options={{ title: 'Leads' }} />
       <Tabs.Screen name="studio" options={{ title: 'Studio' }} />
     </Tabs>
   );

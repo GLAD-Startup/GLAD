@@ -63,9 +63,8 @@ function formatSizeKb(kb: number): string {
 }
 
 export default function GithubOrgScreen() {
-  const { token, user } = useAuth();
+  const { token } = useAuth();
   const toast = useToast();
-  const isFounder = user?.role === 'founder';
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { scrollY, scrollHandler, headerHeight, setHeaderHeight } = useCollapsingHeader();
@@ -86,7 +85,7 @@ export default function GithubOrgScreen() {
 
   const load = useCallback(
     async (isRefresh = false) => {
-      if (!token || !isFounder) return;
+      if (!token) return;
       if (!isRefresh) setLoading(true);
       try {
         const [ghRes, projRes] = await Promise.all([
@@ -103,7 +102,7 @@ export default function GithubOrgScreen() {
         setLoading(false);
       }
     },
-    [token, isFounder, toast]
+    [token, toast]
   );
 
   useFocusEffect(
@@ -113,7 +112,7 @@ export default function GithubOrgScreen() {
   );
 
   const handleSync = async () => {
-    if (!token || !isFounder) return;
+    if (!token) return;
     setSyncing(true);
     setWarning(null);
     try {
@@ -230,20 +229,6 @@ export default function GithubOrgScreen() {
     if (status === 'running') return 'warning' as const;
     return 'neutral' as const;
   };
-
-  if (!isFounder) {
-    return (
-      <View style={styles.screen}>
-        <View style={styles.restrictedWrap}>
-          <Ionicons name="lock-closed-outline" size={28} color={GladColors.fgMuted} />
-          <Text style={styles.restrictedTitle}>Founder Access Only</Text>
-          <Text style={styles.restrictedSub}>
-            Organization repository telemetry is available to GLAD Studio founding partners.
-          </Text>
-        </View>
-      </View>
-    );
-  }
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
@@ -886,9 +871,6 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: GladColors.bg },
   body: { flex: 1 },
   container: { paddingHorizontal: GladSpacing.lg, paddingBottom: 40, gap: 14 },
-  restrictedWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 8 },
-  restrictedTitle: { fontFamily: GladFonts.bold, fontSize: 18, color: GladColors.fg },
-  restrictedSub: { fontFamily: GladFonts.regular, fontSize: 13.5, color: GladColors.fgMuted, textAlign: 'center' },
   heroCard: {
     backgroundColor: GladColors.dark,
     borderRadius: GladRadii.xl,

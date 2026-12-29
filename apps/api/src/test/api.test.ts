@@ -6,7 +6,6 @@ import { seedDatabase } from '../db/seed.js';
 import { pool } from '../db/pool.js';
 
 let founderToken = '';
-let clientToken = '';
 let createdLeadId = '';
 let createdFeedbackId = '';
 let createdTaskId = '';
@@ -51,11 +50,17 @@ test('health endpoint confirms live PostgreSQL connection', async () => {
   await app.close();
 });
 
-test('auth issues scoped founder & client tokens and blocks unauthenticated calls', async () => {
+test('auth issues founder tokens, excludes clients from login, and blocks unauthenticated calls', async () => {
   const app = buildApp();
 
   const unauth = await app.inject({ method: 'GET', url: '/api/projects' });
   assert.equal(unauth.statusCode, 401);
+
+  const accountsRes = await app.inject({ method: 'GET', url: '/api/auth/accounts' });
+  assert.equal(accountsRes.statusCode, 200);
+  const accountsList = accountsRes.json().accounts as { role: string }[];
+  assert.ok(accountsList.length >= 4);
+  assert.ok(accountsList.every((a) => a.role === 'founder'));
 
   const founderRes = await app.inject({
     method: 'POST',
@@ -70,17 +75,7 @@ test('auth issues scoped founder & client tokens and blocks unauthenticated call
     url: '/api/auth/session',
     payload: { email: 'ops@shriyamunainfra.com' },
   });
-  assert.equal(clientRes.statusCode, 200);
-  clientToken = clientRes.json().token;
-
-  // Client sees only their org project; founder sees all 3 seeded projects
-  const clientProjs = await app.inject({
-    method: 'GET',
-    url: '/api/projects',
-    headers: { authorization: `Bearer ${clientToken}` },
-  });
-  assert.equal(clientProjs.statusCode, 200);
-  assert.equal(clientProjs.json().projects.length, 1);
+  assert.equal(clientRes.statusCode, 403);
 
   const founderProjs = await app.inject({
     method: 'GET',
@@ -112,13 +107,11 @@ test('lead ingest & founder triage persist in PostgreSQL', async () => {
   assert.equal(ingest.statusCode, 201);
   createdLeadId = ingest.json().lead.id;
 
-  // Client cannot view lead radar
-  const forbidden = await app.inject({
+  const unauthLeads = await app.inject({
     method: 'GET',
     url: '/api/leads',
-    headers: { authorization: `Bearer ${clientToken}` },
   });
-  assert.equal(forbidden.statusCode, 403);
+  assert.equal(unauthLeads.statusCode, 401);
 
   // Founder triages lead
   const triage = await app.inject({
@@ -133,13 +126,13 @@ test('lead ingest & founder triage persist in PostgreSQL', async () => {
   await app.close();
 });
 
-test('client can submit feedback and approve a review gate on their project', async () => {
+test('founder can submit feedback and inspect project details', async () => {
   const app = buildApp();
 
   const projRes = await app.inject({
     method: 'GET',
     url: '/api/projects/yamuna-infra-crm',
-    headers: { authorization: `Bearer ${clientToken}` },
+    headers: { authorization: `Bearer ${founderToken}` },
   });
   assert.equal(projRes.statusCode, 200);
   const { project } = projRes.json();
@@ -147,7 +140,7 @@ test('client can submit feedback and approve a review gate on their project', as
   const fb = await app.inject({
     method: 'POST',
     url: `/api/projects/${project.id}/feedback`,
-    headers: { authorization: `Bearer ${clientToken}` },
+    headers: { authorization: `Bearer ${founderToken}` },
     payload: {
       kind: 'change',
       screenRef: 'Mobile Header',
@@ -239,21 +232,13 @@ test('founder can manage users, projects, tasks, daily updates, and client visib
   assert.equal(taskCreate.statusCode, 201);
   createdTaskId = taskCreate.json().task.id;
 
-  const clientTasks = await app.inject({
+  const founderTasks = await app.inject({
     method: 'GET',
     url: '/api/tasks',
-    headers: { authorization: `Bearer ${clientToken}` },
+    headers: { authorization: `Bearer ${founderToken}` },
   });
-  assert.equal(clientTasks.statusCode, 200);
-  assert.ok(clientTasks.json().tasks.some((t: { id: string }) => t.id === createdTaskId));
-
-  const clientTaskForbidden = await app.inject({
-    method: 'POST',
-    url: '/api/tasks',
-    headers: { authorization: `Bearer ${clientToken}` },
-    payload: { title: 'Should be forbidden' },
-  });
-  assert.equal(clientTaskForbidden.statusCode, 403);
+  assert.equal(founderTasks.statusCode, 200);
+  assert.ok(founderTasks.json().tasks.some((t: { id: string }) => t.id === createdTaskId));
 
   const taskPatch = await app.inject({
     method: 'PATCH',
@@ -320,21 +305,11 @@ test('founder can manage users, projects, tasks, daily updates, and client visib
   });
   assert.equal(otherDailyDel.statusCode, 403);
 
-  const clientDaily = await app.inject({
-    method: 'GET',
-    url: '/api/daily-updates',
-    headers: { authorization: `Bearer ${clientToken}` },
-  });
-  assert.equal(clientDaily.statusCode, 200);
-  assert.ok(clientDaily.json().updates.some((d: { id: string }) => d.id === createdDailyId));
-
-  // GitHub org repos endpoint (founder only)
-  const ghClientForbidden = await app.inject({
+  const ghUnauth = await app.inject({
     method: 'GET',
     url: '/api/github/repos',
-    headers: { authorization: `Bearer ${clientToken}` },
   });
-  assert.equal(ghClientForbidden.statusCode, 403);
+  assert.equal(ghUnauth.statusCode, 401);
 
   const ghRes = await app.inject({
     method: 'GET',
@@ -345,12 +320,11 @@ test('founder can manage users, projects, tasks, daily updates, and client visib
   assert.equal(ghRes.json().org, 'GLAD-Startup');
 
   // Zoho Mail endpoints (founder only)
-  const mailClientForbidden = await app.inject({
+  const mailUnauth = await app.inject({
     method: 'GET',
     url: '/api/mail/status',
-    headers: { authorization: `Bearer ${clientToken}` },
   });
-  assert.equal(mailClientForbidden.statusCode, 403);
+  assert.equal(mailUnauth.statusCode, 401);
 
   const mailStatusRes = await app.inject({
     method: 'GET',

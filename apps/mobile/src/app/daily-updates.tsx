@@ -21,6 +21,7 @@ import {
   BrandHeader,
   CardDetailsButton,
   DetailRow,
+  FounderAvatar,
   ScalePressable,
   StatusPill,
   useCollapsingHeader,
@@ -40,7 +41,6 @@ import { DailyUpdateItem, gladApi, ProjectSummary } from '@/lib/api';
 export default function DailyUpdatesScreen() {
   const { user, token } = useAuth();
   const toast = useToast();
-  const isFounder = user?.role === 'founder';
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { scrollY, scrollHandler, headerHeight, setHeaderHeight } = useCollapsingHeader();
@@ -65,12 +65,11 @@ export default function DailyUpdatesScreen() {
 
   const isOwnUpdate = useCallback(
     (upd: DailyUpdateItem) =>
-      isFounder &&
-      (upd.author_id
+      upd.author_id
         ? upd.author_id === user?.id
         : upd.author_name.trim().toLowerCase() ===
-          (user?.name ?? '').trim().toLowerCase()),
-    [isFounder, user?.id, user?.name]
+          (user?.name ?? '').trim().toLowerCase(),
+    [user?.id, user?.name]
   );
 
   const openCreateUpdateSheet = () => {
@@ -132,7 +131,7 @@ export default function DailyUpdatesScreen() {
   );
 
   const handlePost = async () => {
-    if (!token || !isFounder) return;
+    if (!token) return;
     if (todayPlan.trim().length < 3) {
       toast.error('Missing update', 'Enter what you are focusing on today.');
       return;
@@ -224,21 +223,13 @@ export default function DailyUpdatesScreen() {
           isSyncing={refreshing}
           eyebrow="Standup Log"
           title="Daily Updates"
-          subtitle={
-            isFounder
-              ? 'Daily progress, sprint focus & blockers across the studio.'
-              : 'Daily progress notes from your GLAD Studio delivery team.'
-          }
-          rightAction={
-            isFounder
-              ? {
-                  icon: 'add',
-                  onPress: openCreateUpdateSheet,
-                  variant: 'primary',
-                  accessibilityLabel: 'Post daily update',
-                }
-              : undefined
-          }
+          subtitle="Daily progress, sprint focus & blockers across the studio."
+          rightAction={{
+            icon: 'add',
+            onPress: openCreateUpdateSheet,
+            variant: 'primary',
+            accessibilityLabel: 'Post daily update',
+          }}
         />
         <Animated.ScrollView
           onScroll={scrollHandler}
@@ -271,22 +262,15 @@ export default function DailyUpdatesScreen() {
             <Text style={styles.emptyText}>No daily updates logged yet.</Text>
           </View>
         ) : (
-          updates.map((u, idx) => {
-            const initials = u.author_name
-              .trim()
-              .split(/\s+/)
-              .slice(0, 2)
-              .map((p) => p[0] ?? '')
-              .join('')
-              .toUpperCase();
-
-            return (
+          updates.map((u, idx) => (
               <AnimatedSection key={u.id} delay={idx * 45} style={styles.card}>
                 <View style={styles.cardHeader}>
                   <View style={styles.authorWrap}>
-                    <View style={styles.avatar}>
-                      <Text style={styles.avatarText}>{initials}</Text>
-                    </View>
+                    <FounderAvatar
+                      name={u.author_name}
+                      size={40}
+                      borderRadius={14}
+                    />
                     <View style={styles.authorMeta}>
                       <Text style={styles.authorName} numberOfLines={1}>
                         {u.author_name}
@@ -325,8 +309,7 @@ export default function DailyUpdatesScreen() {
                   />
                 </View>
               </AnimatedSection>
-            );
-          })
+          ))
         )}
         </Animated.ScrollView>
         <BottomEdgeFade />
@@ -581,14 +564,14 @@ export default function DailyUpdatesScreen() {
                     </View>
                   )}
                 </View>
-              ) : isFounder ? (
+              ) : (
                 <View style={styles.readOnlyNote}>
                   <Ionicons name="lock-closed-outline" size={14} color={GladColors.fgMuted} />
                   <Text style={styles.readOnlyText}>
                     Posted by {selectedUpdate.author_name} · View only
                   </Text>
                 </View>
-              ) : null}
+              )}
             </ScrollView>
           </>
         ) : null}
