@@ -47,6 +47,14 @@ import {
   TaskItem,
 } from '@/lib/api';
 
+const CARD_ART = {
+  tasks: require('../../../assets/images/cards/tasks-card.jpg') as ImageSourcePropType,
+  updates: require('../../../assets/images/cards/updates-card.jpg') as ImageSourcePropType,
+  mail: require('../../../assets/images/cards/mail-card.jpg') as ImageSourcePropType,
+  github: require('../../../assets/images/cards/github-card.jpg') as ImageSourcePropType,
+  people: require('../../../assets/images/cards/people-card.jpg') as ImageSourcePropType,
+};
+
 interface FounderPortraitSpec {
   source: ImageSourcePropType;
   aspectRatio: number;
@@ -554,79 +562,124 @@ export default function CockpitScreen() {
               </View>
             </AnimatedSection>
 
-            {/* Operations Hub Quick Bento */}
-            <AnimatedSection delay={85} style={styles.hubGrid}>
-              <ScalePressable
-                onPress={() => router.push('/tasks')}
-                style={styles.hubTile}
-              >
-                <View style={styles.hubTop}>
-                  <View style={[styles.hubIcon, { backgroundColor: GladColors.primarySoft }]}>
-                    <Ionicons name="checkbox-outline" size={18} color={GladColors.primary} />
+            {/* Illustrated Operations Hub Bento */}
+            <AnimatedSection delay={85} style={styles.hubBentoSection}>
+              <View style={styles.hubBentoTopRow}>
+                {/* Left Tall Card: Tasks */}
+                <ScalePressable
+                  onPress={() => router.push('/tasks')}
+                  style={[styles.artCardTall, { backgroundColor: '#EAF6EC' }]}
+                >
+                  <Image
+                    source={CARD_ART.tasks}
+                    resizeMode="contain"
+                    style={styles.artImgTall}
+                  />
+                  <View style={styles.artCardHeader}>
+                    <Text style={styles.artCardTitleLg}>Tasks</Text>
+                    <View style={styles.artCountPill}>
+                      <Text style={styles.artCountText}>
+                        {data.metrics.openTasks ?? 0}
+                      </Text>
+                    </View>
                   </View>
-                  <Text style={styles.hubCount}>{data.metrics.openTasks ?? 0}</Text>
-                </View>
-                <Text style={styles.hubTitle}>Tasks</Text>
-                <Text style={styles.hubSub}>Open sprint items</Text>
-              </ScalePressable>
+                  <Text style={styles.artCardSub}>Open sprint items</Text>
+                </ScalePressable>
 
-              <ScalePressable
-                onPress={() => router.push('/daily-updates')}
-                style={styles.hubTile}
-              >
-                <View style={styles.hubTop}>
-                  <View style={[styles.hubIcon, { backgroundColor: GladColors.successSoft }]}>
-                    <Ionicons name="journal-outline" size={18} color={GladColors.success} />
+                {/* Right Stacked Column: Daily Updates + GitHub Repos */}
+                <View style={styles.hubBentoRightCol}>
+                  <ScalePressable
+                    onPress={() => router.push('/daily-updates')}
+                    style={[styles.artCardCompact, { backgroundColor: '#FAF0F1' }]}
+                  >
+                    <Image
+                      source={CARD_ART.updates}
+                      resizeMode="contain"
+                      style={styles.artImgCompact}
+                    />
+                    <View style={styles.artCardContent}>
+                      <View style={styles.artCardHeader}>
+                        <Text style={styles.artCardTitleSm} numberOfLines={1}>
+                          Daily Updates
+                        </Text>
+                        <View style={styles.artCountPill}>
+                          <Text style={styles.artCountText}>
+                            {data.metrics.todayStandups ?? 0}
+                          </Text>
+                        </View>
+                      </View>
+                      <Text style={styles.artCardSubCompact} numberOfLines={1}>
+                        Standups today
+                      </Text>
+                    </View>
+                  </ScalePressable>
+
+                  <ScalePressable
+                    onPress={() => router.push('/github')}
+                    style={[styles.artCardCompact, { backgroundColor: '#ECEEFA' }]}
+                  >
+                    <Image
+                      source={CARD_ART.github}
+                      resizeMode="contain"
+                      style={styles.artImgCompact}
+                    />
+                    <View style={styles.artCardContent}>
+                      <View style={styles.artCardHeader}>
+                        <Text style={styles.artCardTitleSm} numberOfLines={1}>
+                          GitHub Repos
+                        </Text>
+                        <View style={styles.artCountPill}>
+                          <Text style={styles.artCountText}>
+                            {data.metrics.syncedRepos ?? 0}
+                          </Text>
+                        </View>
+                      </View>
+                      <Text style={styles.artCardSubCompact} numberOfLines={1}>
+                        GLAD-Startup
+                      </Text>
+                    </View>
+                  </ScalePressable>
+                </View>
+              </View>
+
+              {/* Second Row: Studio Mail + Team & Clients */}
+              <View style={styles.hubBentoBottomRow}>
+                <ScalePressable
+                  onPress={() => router.push('/mail')}
+                  style={[styles.artCardBottomWide, { backgroundColor: '#FCF5E3' }]}
+                >
+                  <Image
+                    source={CARD_ART.mail}
+                    resizeMode="contain"
+                    style={styles.artImgMail}
+                  />
+                  <View style={styles.artCardContent}>
+                    <Text style={styles.artCardTitleSm}>Studio Mail</Text>
+                    <Text style={styles.artCardSubCompact} numberOfLines={1}>
+                      hello@ &amp; contact@
+                    </Text>
                   </View>
-                  <Text style={styles.hubCount}>{data.metrics.todayStandups ?? 0}</Text>
-                </View>
-                <Text style={styles.hubTitle}>Daily Updates</Text>
-                <Text style={styles.hubSub}>Standups today</Text>
-              </ScalePressable>
+                </ScalePressable>
 
-              <ScalePressable
-                onPress={() => router.push('/people')}
-                style={styles.hubTile}
-              >
-                <View style={styles.hubTop}>
-                  <View style={[styles.hubIcon, { backgroundColor: GladColors.violetSoft }]}>
-                    <Ionicons name="people-outline" size={18} color={GladColors.violet} />
+                <ScalePressable
+                  onPress={() => router.push('/people')}
+                  style={[styles.artCardBottomNarrow, { backgroundColor: '#F0EEFB' }]}
+                >
+                  <Image
+                    source={CARD_ART.people}
+                    resizeMode="contain"
+                    style={styles.artImgPeople}
+                  />
+                  <View style={styles.artCardContent}>
+                    <Text style={styles.artCardTitleSm} numberOfLines={1}>
+                      Team &amp; Clients
+                    </Text>
+                    <Text style={styles.artCardSubCompact} numberOfLines={1}>
+                      Founders &amp; orgs
+                    </Text>
                   </View>
-                  <Ionicons name="arrow-forward" size={15} color={GladColors.fgDim} />
-                </View>
-                <Text style={styles.hubTitle}>Team &amp; Clients</Text>
-                <Text style={styles.hubSub}>Founders &amp; orgs</Text>
-              </ScalePressable>
-
-              <ScalePressable
-                onPress={() => router.push('/github')}
-                style={styles.hubTile}
-              >
-                <View style={styles.hubTop}>
-                  <View style={[styles.hubIcon, { backgroundColor: GladColors.surface2 }]}>
-                    <Ionicons name="logo-github" size={18} color={GladColors.fg} />
-                  </View>
-                  <Text style={styles.hubCount}>{data.metrics.syncedRepos ?? 0}</Text>
-                </View>
-                <Text style={styles.hubTitle}>GitHub Repos</Text>
-                <Text style={styles.hubSub}>GLAD-Startup org</Text>
-              </ScalePressable>
-
-              <ScalePressable
-                onPress={() => router.push('/mail')}
-                style={styles.hubWideTile}
-              >
-                <View style={[styles.hubIcon, { backgroundColor: GladColors.primarySoft }]}>
-                  <Ionicons name="mail-outline" size={18} color={GladColors.primary} />
-                </View>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={styles.hubTitle}>Studio Mail · Zoho</Text>
-                  <Text style={styles.hubSub} numberOfLines={1}>
-                    hello@ &amp; contact@gladstudio.net
-                  </Text>
-                </View>
-                <Ionicons name="chevron-forward" size={16} color={GladColors.fgDim} />
-              </ScalePressable>
+                </ScalePressable>
+              </View>
             </AnimatedSection>
 
             {/* Stacked Daily Updates & Tasks Widget */}
@@ -775,21 +828,35 @@ export default function CockpitScreen() {
             <AnimatedSection delay={90} style={styles.clientQuickRow}>
               <ScalePressable
                 onPress={() => router.push('/tasks')}
-                style={styles.clientQuickTile}
+                style={[styles.clientQuickTile, { backgroundColor: '#EAF6EC' }]}
               >
-                <Ionicons name="checkbox-outline" size={18} color={GladColors.primary} />
-                <Text style={styles.clientQuickTitle}>
-                  Tasks ({data.tasks?.length ?? 0})
-                </Text>
+                <Image
+                  source={CARD_ART.tasks}
+                  resizeMode="contain"
+                  style={styles.artImgCompact}
+                />
+                <View style={styles.artCardContent}>
+                  <Text style={styles.clientQuickTitle}>
+                    Tasks ({data.tasks?.length ?? 0})
+                  </Text>
+                  <Text style={styles.artCardSubCompact}>Project board</Text>
+                </View>
               </ScalePressable>
               <ScalePressable
                 onPress={() => router.push('/daily-updates')}
-                style={styles.clientQuickTile}
+                style={[styles.clientQuickTile, { backgroundColor: '#FAF0F1' }]}
               >
-                <Ionicons name="journal-outline" size={18} color={GladColors.success} />
-                <Text style={styles.clientQuickTitle}>
-                  Daily Updates ({data.recentDailyUpdates?.length ?? 0})
-                </Text>
+                <Image
+                  source={CARD_ART.updates}
+                  resizeMode="contain"
+                  style={styles.artImgCompact}
+                />
+                <View style={styles.artCardContent}>
+                  <Text style={styles.clientQuickTitle}>
+                    Updates ({data.recentDailyUpdates?.length ?? 0})
+                  </Text>
+                  <Text style={styles.artCardSubCompact}>Daily standups</Text>
+                </View>
               </ScalePressable>
             </AnimatedSection>
 
@@ -1028,55 +1095,137 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: GladColors.inkOnDarkMuted,
   },
-  hubGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+  hubBentoSection: {
     gap: 10,
   },
-  hubTile: {
-    width: '48%',
-    backgroundColor: GladColors.surface,
-    borderRadius: GladRadii.lg,
-    padding: 14,
-    gap: 6,
-    ...GladShadows.card,
-  },
-  hubWideTile: {
-    width: '100%',
+  hubBentoTopRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    backgroundColor: GladColors.surface,
+    gap: 10,
+  },
+  hubBentoRightCol: {
+    flex: 1.05,
+    gap: 10,
+  },
+  hubBentoBottomRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  artCardTall: {
+    flex: 0.95,
+    minHeight: 196,
     borderRadius: GladRadii.lg,
-    padding: 14,
+    padding: 15,
+    overflow: 'hidden',
+    position: 'relative',
     ...GladShadows.card,
   },
-  hubTop: {
+  artCardCompact: {
+    flex: 1,
+    minHeight: 93,
+    borderRadius: GladRadii.lg,
+    padding: 14,
+    overflow: 'hidden',
+    position: 'relative',
+    ...GladShadows.card,
+  },
+  artCardBottomWide: {
+    flex: 1.1,
+    minHeight: 106,
+    borderRadius: GladRadii.lg,
+    padding: 15,
+    overflow: 'hidden',
+    position: 'relative',
+    ...GladShadows.card,
+  },
+  artCardBottomNarrow: {
+    flex: 0.9,
+    minHeight: 106,
+    borderRadius: GladRadii.lg,
+    padding: 15,
+    overflow: 'hidden',
+    position: 'relative',
+    ...GladShadows.card,
+  },
+  artCardContent: {
+    zIndex: 2,
+    gap: 3,
+  },
+  artCardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 6,
+    zIndex: 2,
   },
-  hubIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 11,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  hubCount: {
+  artCardTitleLg: {
     fontFamily: GladFonts.bold,
-    fontSize: 18,
+    fontSize: 16.5,
+    letterSpacing: -0.3,
     color: GladColors.fg,
   },
-  hubTitle: {
+  artCardTitleSm: {
     fontFamily: GladFonts.bold,
     fontSize: 14,
+    letterSpacing: -0.2,
     color: GladColors.fg,
+    flexShrink: 1,
   },
-  hubSub: {
+  artCardSub: {
+    fontFamily: GladFonts.medium,
+    fontSize: 12,
+    color: 'rgba(11, 17, 32, 0.62)',
+    marginTop: 2,
+    zIndex: 2,
+  },
+  artCardSubCompact: {
     fontFamily: GladFonts.medium,
     fontSize: 11.5,
-    color: GladColors.fgMuted,
+    color: 'rgba(11, 17, 32, 0.62)',
+    maxWidth: '64%',
+    zIndex: 2,
+  },
+  artCountPill: {
+    backgroundColor: 'rgba(255, 255, 255, 0.82)',
+    borderRadius: GladRadii.pill,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  artCountText: {
+    fontFamily: GladFonts.bold,
+    fontSize: 12,
+    color: GladColors.fg,
+  },
+  artImgTall: {
+    position: 'absolute',
+    right: -12,
+    bottom: -10,
+    width: '108%',
+    height: '78%',
+    zIndex: 1,
+  },
+  artImgCompact: {
+    position: 'absolute',
+    right: -8,
+    bottom: -8,
+    width: '74%',
+    height: '92%',
+    zIndex: 1,
+  },
+  artImgMail: {
+    position: 'absolute',
+    right: -10,
+    bottom: -10,
+    width: '74%',
+    height: '96%',
+    zIndex: 1,
+  },
+  artImgPeople: {
+    position: 'absolute',
+    right: -10,
+    bottom: -10,
+    width: '82%',
+    height: '88%',
+    zIndex: 1,
   },
   clientQuickRow: {
     flexDirection: 'row',
@@ -1084,14 +1233,11 @@ const styles = StyleSheet.create({
   },
   clientQuickTile: {
     flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: GladColors.surface,
+    minHeight: 88,
     borderRadius: GladRadii.lg,
-    paddingVertical: 14,
-    paddingHorizontal: 12,
+    padding: 14,
+    overflow: 'hidden',
+    position: 'relative',
     ...GladShadows.card,
   },
   clientQuickTitle: {

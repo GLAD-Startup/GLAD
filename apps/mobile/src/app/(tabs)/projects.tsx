@@ -1,6 +1,8 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
+  ImageSourcePropType,
   Keyboard,
   Linking,
   Pressable,
@@ -45,6 +47,37 @@ const STATUS_FILTERS: ('all' | ProjectSummary['status'])[] = [
   'staging',
   'launched',
 ];
+
+const STAGE_VISUALS: Record<
+  'all' | ProjectSummary['status'],
+  { label: string; bg: string; image: ImageSourcePropType }
+> = {
+  all: {
+    label: 'All Builds',
+    bg: '#EAF3FC',
+    image: require('../../../assets/images/cards/leads-radar.jpg') as ImageSourcePropType,
+  },
+  scoping: {
+    label: 'Scoping',
+    bg: '#EAF6EC',
+    image: require('../../../assets/images/cards/tasks-card.jpg') as ImageSourcePropType,
+  },
+  prototype: {
+    label: 'Prototype',
+    bg: '#EFEDFA',
+    image: require('../../../assets/images/cards/stage-prototype.jpg') as ImageSourcePropType,
+  },
+  staging: {
+    label: 'Staging',
+    bg: '#E7F6F3',
+    image: require('../../../assets/images/cards/stage-staging.jpg') as ImageSourcePropType,
+  },
+  launched: {
+    label: 'Launched',
+    bg: '#E8F3EB',
+    image: require('../../../assets/images/cards/stage-launched.jpg') as ImageSourcePropType,
+  },
+};
 
 export default function ProjectsScreen() {
   const { token, user } = useAuth();
@@ -191,19 +224,50 @@ export default function ProjectsScreen() {
           horizontal
           style={styles.filterScroll}
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filterRow}
+          contentContainerStyle={styles.stageGalleryRow}
         >
           {STATUS_FILTERS.map((s) => {
             const active = filter === s;
+            const visual = STAGE_VISUALS[s];
+            const count =
+              s === 'all'
+                ? projects.length
+                : projects.filter((p) => p.status === s).length;
             return (
               <ScalePressable
                 key={s}
                 onPress={() => setFilter(s)}
-                style={[styles.filterChip, active && styles.filterChipActive]}
+                style={[
+                  styles.stageCard,
+                  { backgroundColor: visual.bg },
+                  active && styles.stageCardActive,
+                ]}
               >
-                <Text style={[styles.filterText, active && styles.filterTextActive]}>
-                  {s === 'all' ? 'All' : s.charAt(0).toUpperCase() + s.slice(1)}
-                </Text>
+                <Image
+                  source={visual.image}
+                  resizeMode="contain"
+                  style={styles.stageCardImg}
+                />
+                <View style={styles.stageCardTop}>
+                  <Text style={styles.stageCardTitle} numberOfLines={1}>
+                    {visual.label}
+                  </Text>
+                  <View
+                    style={[
+                      styles.stageCountPill,
+                      active && styles.stageCountPillActive,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.stageCountText,
+                        active && styles.stageCountTextActive,
+                      ]}
+                    >
+                      {count}
+                    </Text>
+                  </View>
+                </View>
               </ScalePressable>
             );
           })}
@@ -472,23 +536,59 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   filterScroll: { flexGrow: 0, flexShrink: 0 },
-  filterRow: { gap: 8, paddingVertical: 6, paddingHorizontal: 2 },
-  filterChip: {
-    paddingHorizontal: 16,
-    paddingVertical: 9,
-    borderRadius: GladRadii.pill,
-    backgroundColor: GladColors.surface,
+  stageGalleryRow: { gap: 10, paddingVertical: 6, paddingHorizontal: 2 },
+  stageCard: {
+    width: 122,
+    height: 112,
+    borderRadius: 20,
+    padding: 12,
+    overflow: 'hidden',
+    position: 'relative',
+    borderWidth: 2,
+    borderColor: 'transparent',
     ...GladShadows.card,
   },
-  filterChipActive: {
+  stageCardActive: {
+    borderColor: GladColors.dark,
+  },
+  stageCardImg: {
+    position: 'absolute',
+    right: -10,
+    bottom: -10,
+    width: '92%',
+    height: '82%',
+    zIndex: 1,
+  },
+  stageCardTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+    zIndex: 2,
+  },
+  stageCardTitle: {
+    fontFamily: GladFonts.bold,
+    fontSize: 13,
+    color: GladColors.fg,
+    flexShrink: 1,
+  },
+  stageCountPill: {
+    backgroundColor: 'rgba(255, 255, 255, 0.86)',
+    borderRadius: GladRadii.pill,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  stageCountPillActive: {
     backgroundColor: GladColors.dark,
   },
-  filterText: {
-    fontFamily: GladFonts.semibold,
-    fontSize: 12.5,
-    color: GladColors.fgMuted,
+  stageCountText: {
+    fontFamily: GladFonts.bold,
+    fontSize: 11,
+    color: GladColors.fg,
   },
-  filterTextActive: { color: '#FFFFFF' },
+  stageCountTextActive: {
+    color: '#FFFFFF',
+  },
   loadingWrap: { paddingVertical: 48, alignItems: 'center' },
   emptyBox: {
     flexDirection: 'row',

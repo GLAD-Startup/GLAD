@@ -1,6 +1,8 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
+  ImageSourcePropType,
   Keyboard,
   Pressable,
   RefreshControl,
@@ -43,6 +45,35 @@ const LEAD_FILTERS: ('all' | LeadItem['status'])[] = [
   'scoped',
   'won',
 ];
+
+const LEAD_RADAR_ART =
+  require('../../../assets/images/cards/leads-radar.jpg') as ImageSourcePropType;
+
+const LEAD_STATUS_THUMBS: Record<
+  LeadItem['status'],
+  { bg: string; image: ImageSourcePropType }
+> = {
+  new: {
+    bg: '#EAF3FC',
+    image: LEAD_RADAR_ART,
+  },
+  contacted: {
+    bg: '#FCF5E3',
+    image: require('../../../assets/images/cards/mail-card.jpg') as ImageSourcePropType,
+  },
+  scoped: {
+    bg: '#EFEDFA',
+    image: require('../../../assets/images/cards/stage-prototype.jpg') as ImageSourcePropType,
+  },
+  won: {
+    bg: '#E8F3EB',
+    image: require('../../../assets/images/cards/stage-launched.jpg') as ImageSourcePropType,
+  },
+  archived: {
+    bg: '#ECEEFA',
+    image: require('../../../assets/images/cards/github-card.jpg') as ImageSourcePropType,
+  },
+};
 
 const BUDGET_TIERS = [
   'MVP Sprint (3-4 wks)',
@@ -218,7 +249,23 @@ export default function LeadsScreen() {
               <Ionicons name="checkmark-circle" size={18} color={GladColors.success} />
               <Text style={styles.successText}>{submittedNotice}</Text>
             </AnimatedSection>
-          ) : null}
+          ) : (
+            <AnimatedSection delay={35} style={styles.spotlightCard}>
+              <View style={[styles.spotlightThumb, { backgroundColor: '#EAF3FC' }]}>
+                <Image
+                  source={LEAD_RADAR_ART}
+                  resizeMode="cover"
+                  style={styles.spotlightThumbImg}
+                />
+              </View>
+              <View style={styles.spotlightCopy}>
+                <Text style={styles.spotlightTitle}>Direct Founder Queue</Text>
+                <Text style={styles.spotlightSub} numberOfLines={2}>
+                  Clickable prototype by Week 2 · Guaranteed &lt;24h reply
+                </Text>
+              </View>
+            </AnimatedSection>
+          )}
 
           <AnimatedSection delay={60} style={styles.card}>
             <Text style={styles.cardTitle}>Engagement Tier</Text>
@@ -395,6 +442,39 @@ export default function LeadsScreen() {
           </AnimatedSection>
         )}
 
+        {!showComposer ? (
+          <AnimatedSection delay={30}>
+            <ScalePressable
+              onPress={() => setFilter((curr) => (curr === 'new' ? 'all' : 'new'))}
+              style={styles.radarBannerCard}
+            >
+              <Image
+                source={LEAD_RADAR_ART}
+                resizeMode="contain"
+                style={styles.radarBannerImg}
+              />
+              <View style={styles.radarBannerCopy}>
+                <StatusPill
+                  label={
+                    leads.filter((l) => l.status === 'new').length === 0
+                      ? 'SLA Clear'
+                      : `${leads.filter((l) => l.status === 'new').length} Urgent <24h`
+                  }
+                  tone={
+                    leads.filter((l) => l.status === 'new').length === 0
+                      ? 'success'
+                      : 'warning'
+                  }
+                />
+                <Text style={styles.radarBannerTitle}>24h Inbound SLA Radar</Text>
+                <Text style={styles.radarBannerSub} numberOfLines={1}>
+                  Tap to toggle awaiting triage ({leads.length} total)
+                </Text>
+              </View>
+            </ScalePressable>
+          </AnimatedSection>
+        ) : null}
+
         <ScrollView
           horizontal
           style={styles.filterScroll}
@@ -428,18 +508,30 @@ export default function LeadsScreen() {
               ? lead.assigned_partner.split(' ')[0]
               : 'Unassigned';
 
+            const thumb = LEAD_STATUS_THUMBS[lead.status] ?? LEAD_STATUS_THUMBS.new;
             return (
               <AnimatedSection key={lead.id} delay={idx * 45} style={styles.card}>
-                <View style={styles.rowBetween}>
-                  <Text style={styles.cardTitle} numberOfLines={1}>
-                    {lead.company || lead.name}
-                  </Text>
-                  <StatusPill label={badge.label} tone={badge.tone} />
-                </View>
+                <View style={styles.leadHeaderRow}>
+                  <View style={[styles.leadThumbWrap, { backgroundColor: thumb.bg }]}>
+                    <Image
+                      source={thumb.image}
+                      resizeMode="cover"
+                      style={styles.leadThumbImg}
+                    />
+                  </View>
+                  <View style={styles.leadHeaderText}>
+                    <View style={styles.rowBetween}>
+                      <Text style={styles.cardTitle} numberOfLines={1}>
+                        {lead.company || lead.name}
+                      </Text>
+                      <StatusPill label={badge.label} tone={badge.tone} />
+                    </View>
 
-                <Text style={styles.metaText} numberOfLines={1}>
-                  {lead.name} · {lead.budget_range}
-                </Text>
+                    <Text style={styles.metaText} numberOfLines={1}>
+                      {lead.name} · {lead.budget_range}
+                    </Text>
+                  </View>
+                </View>
 
                 <View style={styles.cardFooter}>
                   <Text style={styles.ownerText} numberOfLines={1}>
@@ -476,7 +568,40 @@ export default function LeadsScreen() {
               </Pressable>
             </View>
 
-            <ScrollView
+            {!showComposer ? (
+          <AnimatedSection delay={30}>
+            <ScalePressable
+              onPress={() => setFilter((curr) => (curr === 'new' ? 'all' : 'new'))}
+              style={styles.radarBannerCard}
+            >
+              <Image
+                source={LEAD_RADAR_ART}
+                resizeMode="contain"
+                style={styles.radarBannerImg}
+              />
+              <View style={styles.radarBannerCopy}>
+                <StatusPill
+                  label={
+                    leads.filter((l) => l.status === 'new').length === 0
+                      ? 'SLA Clear'
+                      : `${leads.filter((l) => l.status === 'new').length} Urgent <24h`
+                  }
+                  tone={
+                    leads.filter((l) => l.status === 'new').length === 0
+                      ? 'success'
+                      : 'warning'
+                  }
+                />
+                <Text style={styles.radarBannerTitle}>24h Inbound SLA Radar</Text>
+                <Text style={styles.radarBannerSub} numberOfLines={1}>
+                  Tap to toggle awaiting triage ({leads.length} total)
+                </Text>
+              </View>
+            </ScalePressable>
+          </AnimatedSection>
+        ) : null}
+
+        <ScrollView
               bounces={false}
               showsVerticalScrollIndicator={false}
               contentContainerStyle={styles.sheetScroll}
@@ -570,6 +695,101 @@ const styles = StyleSheet.create({
   },
   filterTextActive: { color: '#FFFFFF' },
   loadingWrap: { paddingVertical: 48, alignItems: 'center' },
+  radarBannerCard: {
+    backgroundColor: '#EAF3FC',
+    borderRadius: GladRadii.xl,
+    padding: 16,
+    minHeight: 108,
+    overflow: 'hidden',
+    position: 'relative',
+    justifyContent: 'center',
+    ...GladShadows.card,
+  },
+  radarBannerImg: {
+    position: 'absolute',
+    right: -18,
+    top: -12,
+    bottom: -12,
+    width: '54%',
+    height: '124%',
+    zIndex: 1,
+  },
+  radarBannerCopy: {
+    gap: 5,
+    maxWidth: '66%',
+    zIndex: 2,
+  },
+  radarBannerTitle: {
+    fontFamily: GladFonts.bold,
+    fontSize: 16,
+    color: GladColors.fg,
+  },
+  radarBannerSub: {
+    fontFamily: GladFonts.medium,
+    fontSize: 12,
+    color: 'rgba(11, 17, 32, 0.64)',
+  },
+  spotlightCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: GladColors.surface,
+    borderRadius: GladRadii.xl,
+    padding: 12,
+    ...GladShadows.card,
+  },
+  spotlightThumb: {
+    width: 48,
+    height: 48,
+    borderRadius: 15,
+    overflow: 'hidden',
+    flexShrink: 0,
+  },
+  spotlightThumbImg: {
+    width: '100%',
+    height: '100%',
+  },
+  spotlightCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  spotlightTitle: {
+    fontFamily: GladFonts.bold,
+    fontSize: 14.5,
+    color: GladColors.fg,
+  },
+  spotlightSub: {
+    fontFamily: GladFonts.medium,
+    fontSize: 12,
+    lineHeight: 17,
+    color: GladColors.fgMuted,
+  },
+  leadHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  leadThumbWrap: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    overflow: 'hidden',
+    position: 'relative',
+    flexShrink: 0,
+  },
+  leadThumbImg: {
+    position: 'absolute',
+    right: -4,
+    bottom: -4,
+    width: '135%',
+    height: '135%',
+  },
+  leadHeaderText: {
+    flex: 1,
+    minWidth: 0,
+    gap: 4,
+  },
   card: {
     backgroundColor: GladColors.surface,
     borderRadius: GladRadii.xl,

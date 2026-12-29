@@ -1,6 +1,8 @@
 import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
+  ImageSourcePropType,
   Linking,
   Pressable,
   RefreshControl,
@@ -35,11 +37,69 @@ import { useToast } from '@/context/ToastContext';
 import { AppUser, getApiBaseUrl, gladApi, ProductPulse } from '@/lib/api';
 
 const FOUNDING_PARTNERS = [
-  { name: 'Arjun Singh Rajput', initials: 'AS', role: 'Engineering & Systems' },
-  { name: 'Jatin Khetan', initials: 'JK', role: 'Product & Design' },
-  { name: 'Parth Garg', initials: 'PG', role: 'AI & Operations' },
-  { name: 'Somesh Rajput', initials: 'SR', role: 'Mobile & Architecture' },
+  {
+    name: 'Arjun Singh Rajput',
+    initials: 'AS',
+    role: 'Engineering & Systems',
+    bg: '#EAF3FC',
+    avatar: require('../../../assets/images/founders/arjun-cutout.png') as ImageSourcePropType,
+  },
+  {
+    name: 'Jatin Khetan',
+    initials: 'JK',
+    role: 'Product & Design',
+    bg: '#EFEDFA',
+    avatar: require('../../../assets/images/founders/jatin-cutout.png') as ImageSourcePropType,
+  },
+  {
+    name: 'Parth Garg',
+    initials: 'PG',
+    role: 'AI & Operations',
+    bg: '#EAF6EC',
+    avatar: require('../../../assets/images/founders/parth-cutout.png') as ImageSourcePropType,
+  },
+  {
+    name: 'Somesh Rajput',
+    initials: 'SR',
+    role: 'Mobile & Architecture',
+    bg: '#FCF5E3',
+    avatar: require('../../../assets/images/founders/somesh-cutout.png') as ImageSourcePropType,
+  },
 ];
+
+const PULSE_ART: Record<string, { bg: string; image: ImageSourcePropType }> = {
+  'glad-hms': {
+    bg: '#E8F6F6',
+    image: require('../../../assets/images/cards/pulse-hms.jpg') as ImageSourcePropType,
+  },
+  settledesk: {
+    bg: '#FAF1E2',
+    image: require('../../../assets/images/cards/pulse-settledesk.jpg') as ImageSourcePropType,
+  },
+};
+
+const OPS_THUMBS: Record<string, { bg: string; image: ImageSourcePropType }> = {
+  '/tasks': {
+    bg: '#EAF6EC',
+    image: require('../../../assets/images/cards/tasks-card.jpg') as ImageSourcePropType,
+  },
+  '/daily-updates': {
+    bg: '#FAF0F1',
+    image: require('../../../assets/images/cards/updates-card.jpg') as ImageSourcePropType,
+  },
+  '/people': {
+    bg: '#F0EEFB',
+    image: require('../../../assets/images/cards/people-card.jpg') as ImageSourcePropType,
+  },
+  '/mail': {
+    bg: '#FCF5E3',
+    image: require('../../../assets/images/cards/mail-card.jpg') as ImageSourcePropType,
+  },
+  '/github': {
+    bg: '#ECEEFA',
+    image: require('../../../assets/images/cards/github-card.jpg') as ImageSourcePropType,
+  },
+};
 
 export default function StudioScreen() {
   const { user, token, accounts, refreshAccounts, signIn, signOut } = useAuth();
@@ -161,36 +221,50 @@ export default function StudioScreen() {
             {loading && pulses.length === 0 ? (
               <ActivityIndicator color={GladColors.primary} />
             ) : (
-              pulses.map((pulse, idx) => (
-                <AnimatedSection key={pulse.id} delay={60 + idx * 50} style={styles.card}>
-                  <View style={styles.rowBetween}>
-                    <View style={styles.pulseHeaderLeft}>
-                      <View style={styles.pulseIconWrap}>
-                        <Ionicons name="pulse" size={18} color={GladColors.primary} />
+              pulses.map((pulse, idx) => {
+                const art = PULSE_ART[pulse.slug] ?? {
+                  bg: '#EAF3FC',
+                  image: require('../../../assets/images/cards/leads-radar.jpg') as ImageSourcePropType,
+                };
+                return (
+                  <AnimatedSection
+                    key={pulse.id}
+                    delay={60 + idx * 50}
+                    style={[styles.pulseShowcaseCard, { backgroundColor: art.bg }]}
+                  >
+                    <Image
+                      source={art.image}
+                      resizeMode="contain"
+                      style={styles.pulseShowcaseImg}
+                    />
+                    <View style={styles.pulseShowcaseForeground}>
+                      <View style={styles.rowBetween}>
+                        <View style={styles.pulseHeaderLeft}>
+                          <View style={{ flex: 1, minWidth: 0 }}>
+                            <Text style={styles.cardTitle} numberOfLines={1}>
+                              {pulse.name}
+                            </Text>
+                            <Text style={styles.metaText} numberOfLines={1}>
+                              {pulse.category}
+                            </Text>
+                          </View>
+                        </View>
+                        <StatusPill
+                          label={pulse.status}
+                          tone={pulse.status === 'operational' ? 'success' : 'danger'}
+                        />
                       </View>
-                      <View style={{ flex: 1, minWidth: 0 }}>
-                        <Text style={styles.cardTitle} numberOfLines={1}>
-                          {pulse.name}
+
+                      <View style={styles.pulseShowcaseFooter}>
+                        <Text style={styles.metricLine} numberOfLines={1}>
+                          {pulse.key_metric}
                         </Text>
-                        <Text style={styles.metaText} numberOfLines={1}>
-                          {pulse.category}
-                        </Text>
+                        <CardDetailsButton onPress={() => setSelectedPulse(pulse)} />
                       </View>
                     </View>
-                    <StatusPill
-                      label={pulse.status}
-                      tone={pulse.status === 'operational' ? 'success' : 'danger'}
-                    />
-                  </View>
-
-                  <View style={styles.pulseFooter}>
-                    <Text style={styles.metricLine} numberOfLines={1}>
-                      {pulse.key_metric}
-                    </Text>
-                    <CardDetailsButton onPress={() => setSelectedPulse(pulse)} />
-                  </View>
-                </AnimatedSection>
-              ))
+                  </AnimatedSection>
+                );
+              })
             )}
           </AnimatedSection>
         ) : (
@@ -228,22 +302,38 @@ export default function StudioScreen() {
                 icon: keyof typeof Ionicons.glyphMap;
                 route: '/tasks' | '/daily-updates' | '/people' | '/github' | '/mail';
               }[]
-            ).map((item) => (
-              <ScalePressable
-                key={item.route}
-                onPress={() => router.push(item.route)}
-                style={styles.opsRow}
-              >
-                <View style={styles.opsIconWrap}>
-                  <Ionicons name={item.icon} size={18} color={GladColors.primary} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.opsTitle}>{item.label}</Text>
-                  <Text style={styles.metaText}>{item.sub}</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color={GladColors.fgDim} />
-              </ScalePressable>
-            ))}
+            ).map((item) => {
+              const thumb = OPS_THUMBS[item.route];
+              return (
+                <ScalePressable
+                  key={item.route}
+                  onPress={() => router.push(item.route)}
+                  style={styles.opsRow}
+                >
+                  <View
+                    style={[
+                      styles.opsThumbWrap,
+                      thumb ? { backgroundColor: thumb.bg } : undefined,
+                    ]}
+                  >
+                    {thumb ? (
+                      <Image
+                        source={thumb.image}
+                        resizeMode="cover"
+                        style={styles.opsThumbImg}
+                      />
+                    ) : (
+                      <Ionicons name={item.icon} size={18} color={GladColors.primary} />
+                    )}
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.opsTitle}>{item.label}</Text>
+                    <Text style={styles.metaText}>{item.sub}</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color={GladColors.fgDim} />
+                </ScalePressable>
+              );
+            })}
           </View>
         </AnimatedSection>
 
@@ -252,8 +342,12 @@ export default function StudioScreen() {
           <View style={styles.rosterGrid}>
             {FOUNDING_PARTNERS.map((p) => (
               <View key={p.name} style={styles.partnerCard}>
-                <View style={styles.partnerAvatar}>
-                  <Text style={styles.partnerAvatarText}>{p.initials}</Text>
+                <View style={[styles.partnerPortraitBox, { backgroundColor: p.bg }]}>
+                  <Image
+                    source={p.avatar}
+                    resizeMode="cover"
+                    style={styles.partnerPortraitImg}
+                  />
                 </View>
                 <Text style={styles.partnerName} numberOfLines={1}>
                   {p.name}
@@ -426,6 +520,32 @@ const styles = StyleSheet.create({
   },
   cardTitle: { fontFamily: GladFonts.bold, fontSize: 16.5, color: GladColors.fg },
   metaText: { fontFamily: GladFonts.medium, fontSize: 12, color: GladColors.fgMuted },
+  pulseShowcaseCard: {
+    borderRadius: GladRadii.xl,
+    padding: 18,
+    minHeight: 118,
+    overflow: 'hidden',
+    position: 'relative',
+    ...GladShadows.card,
+  },
+  pulseShowcaseImg: {
+    position: 'absolute',
+    right: -14,
+    bottom: -10,
+    width: '62%',
+    height: '112%',
+    zIndex: 1,
+  },
+  pulseShowcaseForeground: {
+    gap: 14,
+    zIndex: 2,
+  },
+  pulseShowcaseFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
   pulseFooter: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -501,13 +621,23 @@ const styles = StyleSheet.create({
     padding: 14,
     ...GladShadows.card,
   },
-  opsIconWrap: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+  opsThumbWrap: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    overflow: 'hidden',
+    position: 'relative',
     backgroundColor: GladColors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
+  },
+  opsThumbImg: {
+    position: 'absolute',
+    right: -4,
+    bottom: -4,
+    width: '135%',
+    height: '135%',
   },
   opsTitle: { fontFamily: GladFonts.bold, fontSize: 14.5, color: GladColors.fg },
   rosterGrid: {
@@ -523,19 +653,19 @@ const styles = StyleSheet.create({
     gap: 6,
     ...GladShadows.card,
   },
-  partnerAvatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
-    backgroundColor: GladColors.dark,
+  partnerPortraitBox: {
+    width: 44,
+    height: 44,
+    borderRadius: 15,
+    overflow: 'hidden',
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'flex-end',
     marginBottom: 2,
   },
-  partnerAvatarText: {
-    fontFamily: GladFonts.bold,
-    fontSize: 12.5,
-    color: GladColors.cyanAccent,
+  partnerPortraitImg: {
+    width: '112%',
+    height: '112%',
+    transform: [{ translateY: 3 }],
   },
   partnerName: { fontFamily: GladFonts.bold, fontSize: 13.5, color: GladColors.fg },
   switchList: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
