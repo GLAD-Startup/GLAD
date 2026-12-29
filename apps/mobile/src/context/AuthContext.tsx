@@ -1,5 +1,5 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { Platform } from 'react-native';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { AppState, Platform } from 'react-native';
 import { File, Paths } from 'expo-file-system';
 import {
   ApiHttpError,
@@ -191,6 +191,51 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setToken(null);
     writeStoredSession(null);
   }, []);
+
+  const lastResumeCheckRef = useRef(0);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState !== 'active') return;
+      const now = Date.now();
+      if (now - lastResumeCheckRef.current < 4000) return;
+      lastResumeCheckRef.current = now;
+
+      if (!token || !user) {
+        void refreshAccounts();
+        return;
+      }
+
+      const activeUrl = getApiBaseUrl();
+      gladApi
+        .me(token)
+        .then(() => {
+          setApiBaseUrl(activeUrl);
+          setIsConnected(true);
+          setError(null);
+        })
+        .catch(async (err) => {
+          if (err instanceof ApiHttpError && (err.status === 401 || err.status === 403)) {
+            try {
+              const renewed = await gladApi.login(user.email);
+              setUser(renewed.user);
+              setToken(renewed.token);
+              setIsConnected(true);
+              setError(null);
+              writeStoredSession({
+                token: renewed.token,
+                user: renewed.user,
+                apiBaseUrl: activeUrl,
+              });
+            } catch {
+              setUser(null);
+              setToken(null);
+              writeStoredSession(null);
+            }
+          }
+        });
+    });
+    return () => sub.remove();
+  }, [token, user, refreshAccounts]);
 
   return (
     <AuthContext.Provider

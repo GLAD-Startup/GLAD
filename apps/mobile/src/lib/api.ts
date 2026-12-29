@@ -426,23 +426,30 @@ export class ApiHttpError extends Error {
   }
 }
 
-async function request<T>(
-  path: string,
-  options: RequestInit = {},
-  token?: string | null
-): Promise<T> {
-  const headers: Record<string, string> = {
-    ...((options.headers as Record<string, string>) ?? {}),
-  };
-  if (options.body !== undefined && !headers['Content-Type']) {
-    headers['Content-Type'] = 'application/json';
+function isRetryableRequest(path: string, method: string): boolean {
+  const upper = method.toUpperCase();
+  if (upper === 'GET' || upper === 'HEAD') return true;
+  if (upper === 'POST') {
+    return (
+      path === '/api/auth/session' ||
+      path === '/api/github/sync' ||
+      /^\/api\/products\/[^/]+\/ping$/.test(path)
+    );
   }
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
+  return false;
+}
 
-  const baseUrl = getApiBaseUrl();
-  const timeoutMs = path.includes('/github/') ? 25000 : 12000;
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function requestOnce<T>(
+  baseUrl: string,
+  path: string,
+  options: RequestInit,
+  headers: Record<string, string>,
+  timeoutMs: number
+): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -462,7 +469,8 @@ async function request<T>(
       rawMsg.includes('ConnectException') ||
       rawMsg.includes('Network request failed') ||
       rawMsg.includes('fetch failed') ||
-      rawMsg.includes('ECONNREFUSED')
+      rawMsg.includes('ECONNREFUSED') ||
+      rawMsg.includes('ECONNRESET')
     ) {
       throw new Error(`Cannot reach API server at ${baseUrl}`);
     }
@@ -479,6 +487,56 @@ async function request<T>(
     );
   }
   return json as T;
+}
+
+async function request<T>(
+  path: string,
+  options: RequestInit = {},
+  token?: string | null
+): Promise<T> {
+  const baseHeaders: Record<string, string> = {
+    ...((options.headers as Record<string, string>) ?? {}),
+  };
+  if (options.body !== undefined && !baseHeaders['Content-Type']) {
+    baseHeaders['Content-Type'] = 'application/json';
+  }
+  if (token) {
+    baseHeaders.Authorization = `Bearer ${token}`;
+  }
+
+  const baseUrl = getApiBaseUrl();
+  const method = options.method ?? 'GET';
+  const timeoutMs = path.includes('/github/') ? 30000 : 15000;
+  const maxAttempts = isRetryableRequest(path, method) && !options.signal ? 3 : 1;
+
+  let lastError: unknown;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const headers =
+      attempt === 0
+        ? baseHeaders
+        : {
+            ...baseHeaders,
+            // Force a fresh socket on retry so OkHttp bypasses stale keep-alive connections.
+            Connection: 'close',
+          };
+    try {
+      return await requestOnce<T>(baseUrl, path, options, headers, timeoutMs);
+    } catch (err) {
+      lastError = err;
+      const isTransientHttp =
+        err instanceof ApiHttpError && [502, 503, 504].includes(err.status);
+      const isTransientNet = !(err instanceof ApiHttpError);
+      if (attempt + 1 < maxAttempts && (isTransientNet || isTransientHttp)) {
+        await sleep(attempt === 0 ? 250 : 650);
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  throw lastError instanceof Error
+    ? lastError
+    : new Error(`Cannot reach API server at ${baseUrl}`);
 }
 
 export const gladApi = {

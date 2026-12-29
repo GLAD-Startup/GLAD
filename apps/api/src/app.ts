@@ -28,7 +28,11 @@ function extractSession(req: FastifyRequest): SessionPayload | null {
 }
 
 export function buildApp(): FastifyInstance {
-  const app = Fastify({ logger: false });
+  const app = Fastify({
+    logger: false,
+    keepAliveTimeout: 65_000,
+    requestTimeout: 30_000,
+  });
 
   app.register(cors, { origin: true });
 

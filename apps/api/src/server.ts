@@ -12,6 +12,8 @@ async function start() {
     await runMigrations();
     await seedDatabase();
   }
+  app.server.keepAliveTimeout = 65_000;
+  app.server.headersTimeout = 66_000;
   await app.listen({ port: PORT, host: HOST });
   if (!process.env.VERCEL) {
     console.log(`GLAD Studio API running at http://${HOST}:${PORT}`);

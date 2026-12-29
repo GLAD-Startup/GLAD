@@ -15,5 +15,14 @@ export const DATABASE_URL =
 export const pool = new Pool({
   connectionString: DATABASE_URL,
   max: process.env.VERCEL ? 3 : 10,
-  idleTimeoutMillis: 30_000,
+  idleTimeoutMillis: process.env.VERCEL ? 5_000 : 20_000,
+  connectionTimeoutMillis: 10_000,
+  keepAlive: true,
+  keepAliveInitialDelayMillis: 10_000,
+  allowExitOnIdle: Boolean(process.env.VERCEL),
+});
+
+// Prevent idle client disconnects (e.g. Neon auto-suspend or network blips) from crashing Node.
+pool.on('error', (err) => {
+  console.error('Postgres pool idle client error:', err.message);
 });
