@@ -344,5 +344,39 @@ test('founder can manage users, projects, tasks, daily updates, and client visib
   assert.equal(ghRes.statusCode, 200);
   assert.equal(ghRes.json().org, 'GLAD-Startup');
 
+  // Zoho Mail endpoints (founder only)
+  const mailClientForbidden = await app.inject({
+    method: 'GET',
+    url: '/api/mail/status',
+    headers: { authorization: `Bearer ${clientToken}` },
+  });
+  assert.equal(mailClientForbidden.statusCode, 403);
+
+  const mailStatusRes = await app.inject({
+    method: 'GET',
+    url: '/api/mail/status',
+    headers: { authorization: `Bearer ${founderToken}` },
+  });
+  assert.equal(mailStatusRes.statusCode, 200);
+  const mailStatus = mailStatusRes.json();
+  assert.equal(mailStatus.mailboxes.length, 2);
+  assert.deepEqual(
+    mailStatus.mailboxes.map((m: { address: string }) => m.address),
+    ['hello@gladstudio.net', 'contact@gladstudio.net']
+  );
+
+  const invalidSendRes = await app.inject({
+    method: 'POST',
+    url: '/api/mail/send',
+    headers: { authorization: `Bearer ${founderToken}` },
+    payload: {
+      fromAddress: 'unknown@gladstudio.net',
+      toAddress: 'test@example.com',
+      subject: 'Hi',
+      content: 'Body',
+    },
+  });
+  assert.equal(invalidSendRes.statusCode, 400);
+
   await app.close();
 });

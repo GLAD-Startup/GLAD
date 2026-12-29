@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
@@ -9,6 +10,16 @@ import {
   listCachedGithubRepos,
   syncGithubOrgRepos,
 } from './github.js';
+import {
+  buildZohoOAuthAuthorizeUrl,
+  completeZohoOAuthCallback,
+  getZohoMailStatus,
+  getZohoMessageDetail,
+  listZohoMessages,
+  replyZohoMessage,
+  sendZohoMessage,
+  STUDIO_MAILBOXES,
+} from './zohoMail.js';
 import {
   signSessionToken,
   verifySessionToken,
@@ -25,6 +36,52 @@ function extractSession(req: FastifyRequest): SessionPayload | null {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
   return verifySessionToken(authHeader.slice(7).trim());
+}
+
+const getOAuthStateSecret = (): string =>
+  `${process.env.APP_AUTH_SECRET ?? 'glad-studio-local-dev-secret-change-in-prod'}:zoho-oauth`;
+
+function signZohoOAuthState(userId: string, ttlSeconds = 60 * 30): string {
+  const payload = Buffer.from(
+    JSON.stringify({
+      purpose: 'zoho_oauth',
+      userId,
+      exp: Math.floor(Date.now() / 1000) + ttlSeconds,
+    })
+  ).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getOAuthStateSecret())
+    .update(payload)
+    .digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifyZohoOAuthState(state: string): boolean {
+  const parts = state.split('.');
+  if (parts.length !== 2) return false;
+  const [payload, sig] = parts;
+  const expected = crypto
+    .createHmac('sha256', getOAuthStateSecret())
+    .update(payload)
+    .digest('base64url');
+  const sigBuf = Buffer.from(sig);
+  const expBuf = Buffer.from(expected);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return false;
+  }
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
+      purpose?: string;
+      exp?: number;
+    };
+    return (
+      parsed.purpose === 'zoho_oauth' &&
+      Boolean(parsed.exp) &&
+      (parsed.exp as number) >= Math.floor(Date.now() / 1000)
+    );
+  } catch {
+    return false;
+  }
 }
 
 export function buildApp(): FastifyInstance {
@@ -1411,6 +1468,235 @@ export function buildApp(): FastifyInstance {
       [id]
     );
     return { repo: enriched.rows[0] };
+  });
+
+  // Zoho Mail (hello@gladstudio.net & contact@gladstudio.net — founder only)
+  app.get('/api/mail/oauth/url', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+    if (session.role !== 'founder') {
+      return reply.status(403).send({ error: 'Founder access required' });
+    }
+
+    const query = z
+      .object({
+        mailbox: z.enum(STUDIO_MAILBOXES).optional(),
+      })
+      .safeParse(req.query);
+
+    const state = signZohoOAuthState(session.userId, 60 * 30);
+    const redirectUri =
+      process.env.ZOHO_REDIRECT_URI?.trim() ||
+      'https://glad-studio-api.vercel.app/api/mail/callback';
+
+    try {
+      const url = buildZohoOAuthAuthorizeUrl({
+        redirectUri,
+        state,
+        loginHint: query.success ? query.data.mailbox : undefined,
+      });
+      return { url, redirectUri };
+    } catch (err) {
+      return reply.status(400).send({
+        error: err instanceof Error ? err.message : 'Unable to build Zoho OAuth URL',
+      });
+    }
+  });
+
+  app.get('/api/mail/callback', async (req, reply) => {
+    const q = req.query as {
+      code?: string;
+      state?: string;
+      location?: string;
+      'accounts-server'?: string;
+      error?: string;
+    };
+
+    const renderPage = (title: string, message: string, ok: boolean) => {
+      const accent = ok ? '#059669' : '#DC2626';
+      return reply
+        .type('text/html; charset=utf-8')
+        .send(
+          `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>body{font-family:system-ui,-apple-system,sans-serif;background:#F4F6FB;color:#0B1120;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px}.card{background:#fff;border-radius:20px;padding:28px;max-width:440px;width:100%;box-shadow:0 12px 32px rgba(11,17,32,.08)}.badge{display:inline-block;padding:6px 12px;border-radius:999px;font-size:12px;font-weight:700;color:#fff;background:${accent};margin-bottom:14px}h1{margin:0 0 10px;font-size:22px}p{margin:0;color:#475569;line-height:1.55;font-size:14px}</style></head><body><div class="card"><span class="badge">${ok ? 'CONNECTED' : 'ERROR'}</span><h1>${title}</h1><p>${message}</p></div></body></html>`
+        );
+    };
+
+    if (q.error) {
+      return renderPage('Zoho Authorization Cancelled', `Zoho returned: ${q.error}`, false);
+    }
+    if (!q.code || !q.state) {
+      return renderPage('Missing OAuth Parameters', 'Missing authorization code or state.', false);
+    }
+    if (!verifyZohoOAuthState(q.state)) {
+      return renderPage('Session State Expired', 'Please tap Connect Zoho Mail again to get a fresh link.', false);
+    }
+
+    const redirectUri =
+      process.env.ZOHO_REDIRECT_URI?.trim() ||
+      'https://glad-studio-api.vercel.app/api/mail/callback';
+
+    try {
+      const saved = await completeZohoOAuthCallback({
+        code: q.code,
+        redirectUri,
+        accountsServer: q['accounts-server'],
+        location: q.location,
+      });
+      return renderPage(
+        'Zoho Mail Connected',
+        `${saved.primaryEmail} (Account ID ${saved.accountId}) is now connected to GLAD Studio. You can return to the app and refresh Studio Mail.`,
+        true
+      );
+    } catch (err) {
+      return renderPage(
+        'Connection Failed',
+        err instanceof Error ? err.message : 'Unable to complete Zoho OAuth',
+        false
+      );
+    }
+  });
+
+  app.get('/api/mail/status', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+    if (session.role !== 'founder') {
+      return reply.status(403).send({ error: 'Founder access required' });
+    }
+    try {
+      return await getZohoMailStatus();
+    } catch (err) {
+      return reply.status(502).send({
+        error: err instanceof Error ? err.message : 'Unable to reach Zoho Mail',
+      });
+    }
+  });
+
+  app.get('/api/mail/messages', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+    if (session.role !== 'founder') {
+      return reply.status(403).send({ error: 'Founder access required' });
+    }
+
+    const query = z
+      .object({
+        mailbox: z
+          .enum(['all', 'hello@gladstudio.net', 'contact@gladstudio.net'])
+          .default('all'),
+        folder: z.enum(['Inbox', 'Sent', 'Drafts', 'Trash']).default('Inbox'),
+        search: z.string().max(120).optional(),
+        start: z.coerce.number().int().min(1).max(500).default(1),
+        limit: z.coerce.number().int().min(1).max(50).default(25),
+      })
+      .safeParse(req.query);
+
+    if (!query.success) {
+      return reply.status(400).send({ error: 'Invalid mail query parameters' });
+    }
+
+    try {
+      return await listZohoMessages(query.data);
+    } catch (err) {
+      return reply.status(502).send({
+        error: err instanceof Error ? err.message : 'Unable to load Zoho messages',
+      });
+    }
+  });
+
+  app.get('/api/mail/messages/:accountId/:folderId/:messageId', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+    if (session.role !== 'founder') {
+      return reply.status(403).send({ error: 'Founder access required' });
+    }
+
+    const params = req.params as {
+      accountId: string;
+      folderId: string;
+      messageId: string;
+    };
+    const query = z
+      .object({
+        markRead: z.coerce.boolean().default(true),
+      })
+      .safeParse(req.query);
+
+    try {
+      const detail = await getZohoMessageDetail({
+        accountId: params.accountId,
+        folderId: params.folderId,
+        messageId: params.messageId,
+        markRead: query.success ? query.data.markRead : true,
+      });
+      return { message: detail };
+    } catch (err) {
+      return reply.status(502).send({
+        error: err instanceof Error ? err.message : 'Unable to load email content',
+      });
+    }
+  });
+
+  app.post('/api/mail/send', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+    if (session.role !== 'founder') {
+      return reply.status(403).send({ error: 'Founder access required' });
+    }
+
+    const body = z
+      .object({
+        fromAddress: z.enum(STUDIO_MAILBOXES),
+        toAddress: z.string().min(3).max(320),
+        ccAddress: z.string().max(320).optional(),
+        subject: z.string().min(1).max(240),
+        content: z.string().min(1).max(20000),
+      })
+      .safeParse(req.body);
+
+    if (!body.success) {
+      return reply.status(400).send({ error: 'Valid recipient, subject, and message are required' });
+    }
+
+    try {
+      return await sendZohoMessage(body.data);
+    } catch (err) {
+      return reply.status(502).send({
+        error: err instanceof Error ? err.message : 'Unable to send email',
+      });
+    }
+  });
+
+  app.post('/api/mail/reply', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+    if (session.role !== 'founder') {
+      return reply.status(403).send({ error: 'Founder access required' });
+    }
+
+    const body = z
+      .object({
+        accountId: z.string().min(1).max(120),
+        messageId: z.string().min(1).max(120),
+        action: z.enum(['Reply', 'ReplyAll']).default('Reply'),
+        fromAddress: z.enum(STUDIO_MAILBOXES),
+        toAddress: z.string().min(3).max(320),
+        ccAddress: z.string().max(320).optional(),
+        subject: z.string().min(1).max(240),
+        content: z.string().min(1).max(20000),
+      })
+      .safeParse(req.body);
+
+    if (!body.success) {
+      return reply.status(400).send({ error: 'Valid reply fields are required' });
+    }
+
+    try {
+      return await replyZohoMessage(body.data);
+    } catch (err) {
+      return reply.status(502).send({
+        error: err instanceof Error ? err.message : 'Unable to send reply',
+      });
+    }
   });
 
   return app;

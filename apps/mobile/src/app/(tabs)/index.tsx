@@ -611,6 +611,22 @@ export default function CockpitScreen() {
                 <Text style={styles.hubTitle}>GitHub Repos</Text>
                 <Text style={styles.hubSub}>GLAD-Startup org</Text>
               </ScalePressable>
+
+              <ScalePressable
+                onPress={() => router.push('/mail')}
+                style={styles.hubWideTile}
+              >
+                <View style={[styles.hubIcon, { backgroundColor: GladColors.primarySoft }]}>
+                  <Ionicons name="mail-outline" size={18} color={GladColors.primary} />
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={styles.hubTitle}>Studio Mail · Zoho</Text>
+                  <Text style={styles.hubSub} numberOfLines={1}>
+                    hello@ &amp; contact@gladstudio.net
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color={GladColors.fgDim} />
+              </ScalePressable>
             </AnimatedSection>
 
             {/* Stacked Daily Updates & Tasks Widget */}
@@ -1023,6 +1039,16 @@ const styles = StyleSheet.create({
     borderRadius: GladRadii.lg,
     padding: 14,
     gap: 6,
+    ...GladShadows.card,
+  },
+  hubWideTile: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: GladColors.surface,
+    borderRadius: GladRadii.lg,
+    padding: 14,
     ...GladShadows.card,
   },
   hubTop: {

@@ -217,13 +217,16 @@ export default function StudioScreen() {
                 { label: 'Daily Updates', sub: 'Standups, shipping notes & blockers', icon: 'journal-outline', route: '/daily-updates' },
                 { label: 'Founders & Clients', sub: 'Team status, focus areas & contacts', icon: 'people-outline', route: '/people' },
                 ...(isFounder
-                  ? [{ label: 'GLAD-Startup GitHub', sub: 'Live org repos, PRs, commits & CI', icon: 'logo-github' as const, route: '/github' as const }]
+                  ? [
+                      { label: 'Studio Mail (Zoho)', sub: 'hello@ & contact@gladstudio.net inbox', icon: 'mail-outline' as const, route: '/mail' as const },
+                      { label: 'GLAD-Startup GitHub', sub: 'Live org repos, PRs, commits & CI', icon: 'logo-github' as const, route: '/github' as const },
+                    ]
                   : []),
               ] as {
                 label: string;
                 sub: string;
                 icon: keyof typeof Ionicons.glyphMap;
-                route: '/tasks' | '/daily-updates' | '/people' | '/github';
+                route: '/tasks' | '/daily-updates' | '/people' | '/github' | '/mail';
               }[]
             ).map((item) => (
               <ScalePressable

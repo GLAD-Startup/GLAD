@@ -121,6 +121,54 @@ export function getApiBaseUrl(): string {
 }
 
 export type UserRole = 'founder' | 'client';
+export type StudioMailboxAddress = 'hello@gladstudio.net' | 'contact@gladstudio.net';
+export type MailFolderName = 'Inbox' | 'Sent' | 'Drafts' | 'Trash';
+
+export interface MailMailboxBinding {
+  address: StudioMailboxAddress;
+  configured: boolean;
+  accountId: string | null;
+  displayName: string;
+  sendFromAddress: string;
+  mode: 'dedicated' | 'alias' | 'unconfigured';
+}
+
+export interface MailStatusResponse {
+  configured: boolean;
+  region: string;
+  mailboxes: MailMailboxBinding[];
+  warning: string | null;
+}
+
+export interface MailAttachmentInfo {
+  attachmentId: string;
+  attachmentName: string;
+  attachmentSize: number;
+}
+
+export interface MailMessageSummary {
+  messageId: string;
+  folderId: string;
+  accountId: string;
+  threadId: string | null;
+  mailbox: StudioMailboxAddress;
+  folderName: string;
+  subject: string;
+  senderName: string;
+  fromAddress: string;
+  toAddress: string;
+  ccAddress: string;
+  summary: string;
+  receivedTime: string | null;
+  isUnread: boolean;
+  hasAttachment: boolean;
+}
+
+export interface MailMessageDetail extends MailMessageSummary {
+  htmlContent: string;
+  textContent: string;
+  attachments: MailAttachmentInfo[];
+}
 
 export interface AppUser {
   id: string;
@@ -854,6 +902,84 @@ export const gladApi = {
     request<{ repo: GithubRepoItem }>(
       `/api/github/repos/${repoId}/link`,
       { method: 'PATCH', body: JSON.stringify({ projectId }) },
+      token
+    ),
+  getMailStatus: (token: string) =>
+    request<MailStatusResponse>('/api/mail/status', {}, token),
+  getMailOAuthUrl: (token: string, mailbox?: StudioMailboxAddress) =>
+    request<{ url: string; redirectUri: string }>(
+      `/api/mail/oauth/url${mailbox ? `?mailbox=${encodeURIComponent(mailbox)}` : ''}`,
+      {},
+      token
+    ),
+  getMailMessages: (
+    token: string,
+    options?: {
+      mailbox?: 'all' | StudioMailboxAddress;
+      folder?: MailFolderName;
+      search?: string;
+      start?: number;
+      limit?: number;
+    }
+  ) => {
+    const qs = new URLSearchParams();
+    if (options?.mailbox) qs.set('mailbox', options.mailbox);
+    if (options?.folder) qs.set('folder', options.folder);
+    if (options?.search?.trim()) qs.set('search', options.search.trim());
+    if (options?.start) qs.set('start', String(options.start));
+    if (options?.limit) qs.set('limit', String(options.limit));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<{
+      configured: boolean;
+      region: string;
+      warning: string | null;
+      messages: MailMessageSummary[];
+    }>(`/api/mail/messages${suffix}`, {}, token);
+  },
+  getMailMessageDetail: (
+    accountId: string,
+    folderId: string,
+    messageId: string,
+    token: string
+  ) =>
+    request<{ message: MailMessageDetail }>(
+      `/api/mail/messages/${encodeURIComponent(accountId)}/${encodeURIComponent(
+        folderId
+      )}/${encodeURIComponent(messageId)}`,
+      {},
+      token
+    ),
+  sendMail: (
+    payload: {
+      fromAddress: StudioMailboxAddress;
+      toAddress: string;
+      ccAddress?: string;
+      subject: string;
+      content: string;
+    },
+    token: string
+  ) =>
+    request<{ sent: boolean; messageId: string | null }>(
+      '/api/mail/send',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    ),
+  replyMail: (
+    payload: {
+      accountId: string;
+      messageId: string;
+      action?: 'Reply' | 'ReplyAll';
+      fromAddress: StudioMailboxAddress;
+      toAddress: string;
+      ccAddress?: string;
+      subject: string;
+      content: string;
+    },
+    token: string
+  ) =>
+    request<{ sent: boolean; messageId: string | null }>(
+      '/api/mail/reply',
+      { method: 'POST', body: JSON.stringify(payload) },
       token
     ),
 };
