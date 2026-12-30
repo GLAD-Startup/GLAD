@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Keyboard,
@@ -22,11 +22,12 @@ import {
   CardDetailsButton,
   DetailRow,
   FounderAvatar,
+  ModalSheetScrollView,
   ScalePressable,
   StatusPill,
   useCollapsingHeader,
-  useKeyboardShift,
 } from '@/components/GladUi';
+import { TappingHandLoader } from '@/components/TappingHandLoader';
 import {
   GladColors,
   GladFonts,
@@ -45,7 +46,7 @@ export default function PeopleScreen() {
   const toast = useToast();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { scrollY, scrollHandler, headerHeight, setHeaderHeight } = useCollapsingHeader();
+  const { scrollY, scrollRef, scrollHandler, headerHeight, setHeaderHeight } = useCollapsingHeader();
 
   const [people, setPeople] = useState<AppUser[]>([]);
   const [filter, setFilter] = useState<'all' | 'founder' | 'client'>('all');
@@ -61,9 +62,6 @@ export default function PeopleScreen() {
   const [orgName, setOrgName] = useState('');
   const [focusArea, setFocusArea] = useState('');
   const [saving, setSaving] = useState(false);
-
-  const formRef = useRef<React.ComponentRef<typeof View> | null>(null);
-  const { animatedShiftStyle, registerFocusedView } = useKeyboardShift(18);
 
   const load = useCallback(
     async (isRefresh = false) => {
@@ -186,11 +184,15 @@ export default function PeopleScreen() {
           }}
         />
         <Animated.ScrollView
+          ref={scrollRef}
           onScroll={scrollHandler}
           scrollEventThrottle={16}
           contentContainerStyle={[
             styles.container,
-            { paddingTop: headerHeight + 10 },
+            {
+              paddingTop: headerHeight + 10,
+              paddingBottom: Math.max(insets.bottom, 24) + 72,
+            },
           ]}
           showsVerticalScrollIndicator={false}
           refreshControl={
@@ -222,7 +224,7 @@ export default function PeopleScreen() {
 
         {loading && people.length === 0 ? (
           <View style={styles.loadingWrap}>
-            <ActivityIndicator size="large" color={GladColors.primary} />
+            <TappingHandLoader />
           </View>
         ) : (
           visiblePeople.map((person, idx) => (
@@ -282,7 +284,6 @@ export default function PeopleScreen() {
         visible={composerOpen}
         onClose={() => setComposerOpen(false)}
         paddingBottom={Math.max(insets.bottom, 24) + 12}
-        shiftStyle={animatedShiftStyle}
       >
         <View style={styles.rowBetween}>
               <Text style={styles.sheetTitle}>Add Founder or Client</Text>
@@ -291,13 +292,8 @@ export default function PeopleScreen() {
               </Pressable>
             </View>
 
-            <ScrollView
-              bounces={false}
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={styles.sheetBody}
-            >
-              <View ref={formRef} collapsable={false} style={styles.sheetBody}>
+            <ModalSheetScrollView contentContainerStyle={styles.sheetBody}>
+              <View style={styles.sheetBody}>
                 <View style={styles.chipWrap}>
                   {(['client', 'founder'] as const).map((r) => (
                     <Pressable
@@ -319,7 +315,6 @@ export default function PeopleScreen() {
 
                 <TextInput
                   value={name}
-                  onFocus={() => registerFocusedView(formRef.current)}
                   onChangeText={setName}
                   placeholder="Full name"
                   placeholderTextColor={GladColors.fgDim}
@@ -327,7 +322,6 @@ export default function PeopleScreen() {
                 />
                 <TextInput
                   value={email}
-                  onFocus={() => registerFocusedView(formRef.current)}
                   onChangeText={setEmail}
                   placeholder="Email address"
                   placeholderTextColor={GladColors.fgDim}
@@ -337,7 +331,6 @@ export default function PeopleScreen() {
                 />
                 <TextInput
                   value={title}
-                  onFocus={() => registerFocusedView(formRef.current)}
                   onChangeText={setTitle}
                   placeholder="Role / Title (e.g. Product Director)"
                   placeholderTextColor={GladColors.fgDim}
@@ -345,7 +338,6 @@ export default function PeopleScreen() {
                 />
                 <TextInput
                   value={orgName}
-                  onFocus={() => registerFocusedView(formRef.current)}
                   onChangeText={setOrgName}
                   placeholder="Organization name"
                   placeholderTextColor={GladColors.fgDim}
@@ -353,7 +345,6 @@ export default function PeopleScreen() {
                 />
                 <TextInput
                   value={focusArea}
-                  onFocus={() => registerFocusedView(formRef.current)}
                   onChangeText={setFocusArea}
                   placeholder="Current focus area (optional)"
                   placeholderTextColor={GladColors.fgDim}
@@ -375,7 +366,7 @@ export default function PeopleScreen() {
                   )}
                 </ScalePressable>
               </View>
-            </ScrollView>
+            </ModalSheetScrollView>
       </BottomSheetModal>
 
       <BottomSheetModal
@@ -578,7 +569,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sheetBody: { gap: 10, paddingBottom: 8 },
+  sheetBody: { gap: 10, paddingBottom: 18 },
   chipWrap: { flexDirection: 'row', gap: 8 },
   selectChip: {
     paddingHorizontal: 14,

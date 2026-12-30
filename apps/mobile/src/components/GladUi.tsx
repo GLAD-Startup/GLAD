@@ -13,6 +13,7 @@ import {
   StyleProp,
   StyleSheet,
   Text,
+  TextInput,
   View,
   ViewStyle,
 } from 'react-native';
@@ -26,6 +27,8 @@ import Animated, {
   SharedValue,
   interpolate,
   LinearTransition,
+  runOnJS,
+  useAnimatedReaction,
   useAnimatedScrollHandler,
   useAnimatedStyle,
   useSharedValue,
@@ -48,10 +51,11 @@ type MeasurableView = React.ComponentRef<typeof View>;
 type ScrollViewHandle = React.ComponentRef<typeof ScrollView>;
 
 export function useKeyboardShift(extraClearance = 18) {
+  const insets = useSafeAreaInsets();
   const translateY = useSharedValue(0);
-  const currentShiftRef = useRef(0);
   const focusedRef = useRef<MeasurableView | null>(null);
   const keyboardTopRef = useRef<number | null>(null);
+  const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const updateShift = useCallback(() => {
     const target = focusedRef.current;
@@ -61,20 +65,29 @@ export function useKeyboardShift(extraClearance = 18) {
     requestAnimationFrame(() => {
       target.measureInWindow((_x, y, _w, h) => {
         if (h <= 0) return;
-        const naturalBottom = y + h - currentShiftRef.current;
+        // translateY is negative when shifted up, so subtract it to recover natural screen bounds
+        const appliedShiftY = translateY.get();
+        const naturalTop = y - appliedShiftY;
+        const naturalBottom = y + h - appliedShiftY;
         const desiredBottom = kbTop - extraClearance;
-        const neededShift = Math.max(0, naturalBottom - desiredBottom);
-        currentShiftRef.current = neededShift;
-        translateY.set(withTiming(-neededShift, { duration: 240 }));
+        const rawShift = Math.max(0, naturalBottom - desiredBottom);
+        const minSafeTop = insets.top + 12;
+        const maxAllowedShift = Math.max(0, naturalTop - minSafeTop);
+        const neededShift = Math.min(rawShift, maxAllowedShift);
+        translateY.set(withTiming(-neededShift, { duration: 220, easing: SMOOTH_EASE }));
       });
     });
-  }, [extraClearance, translateY]);
+  }, [extraClearance, insets.top, translateY]);
 
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
 
     const showSub = Keyboard.addListener(showEvent, (e) => {
+      if (hideTimerRef.current) {
+        clearTimeout(hideTimerRef.current);
+        hideTimerRef.current = null;
+      }
       const screenH = Dimensions.get('screen').height;
       const kbHeight = e.endCoordinates.height;
       const rawTop =
@@ -86,13 +99,17 @@ export function useKeyboardShift(extraClearance = 18) {
     });
 
     const hideSub = Keyboard.addListener(hideEvent, () => {
-      keyboardTopRef.current = null;
-      focusedRef.current = null;
-      currentShiftRef.current = 0;
-      translateY.set(withTiming(0, { duration: 220 }));
+      if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = setTimeout(() => {
+        hideTimerRef.current = null;
+        keyboardTopRef.current = null;
+        focusedRef.current = null;
+        translateY.set(withTiming(0, { duration: 220, easing: SMOOTH_EASE }));
+      }, 70);
     });
 
     return () => {
+      if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
       showSub.remove();
       hideSub.remove();
     };
@@ -160,6 +177,7 @@ export function KeyboardAwareScrollView({
   scrollY,
   ...rest
 }: KeyboardAwareScrollViewProps) {
+  const insets = useSafeAreaInsets();
   const scrollRef = useRef<ScrollViewHandle | null>(null);
   const scrollYRef = useRef(0);
   const preKeyboardScrollYRef = useRef<number | null>(null);
@@ -177,6 +195,7 @@ export function KeyboardAwareScrollView({
         if (h <= 0) return;
         const fieldBottom = y + h;
         const safeCeiling = kbTop - 20;
+        const safeTop = insets.top + 76;
         const overlap = fieldBottom - safeCeiling;
         if (overlap > 0) {
           if (preKeyboardScrollYRef.current === null) {
@@ -186,15 +205,15 @@ export function KeyboardAwareScrollView({
             y: Math.max(0, scrollYRef.current + overlap),
             animated: true,
           });
-        } else if (y < 60) {
+        } else if (y < safeTop) {
           scrollRef.current?.scrollTo({
-            y: Math.max(0, scrollYRef.current - (80 - y)),
+            y: Math.max(0, scrollYRef.current - (safeTop + 12 - y)),
             animated: true,
           });
         }
       });
     });
-  }, []);
+  }, [insets.top]);
 
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
@@ -241,6 +260,17 @@ export function KeyboardAwareScrollView({
     [scrollFocusedAboveKeyboard]
   );
 
+  const snapIfStoppedInTransition = useCallback(
+    (y: number) => {
+      if (!scrollY || keyboardTopRef.current !== null) return;
+      if (y > 1 && y < COLLAPSE_DISTANCE) {
+        const targetY = y >= COLLAPSE_DISTANCE * 0.48 ? COLLAPSE_DISTANCE : 0;
+        scrollRef.current?.scrollTo({ y: targetY, animated: true });
+      }
+    },
+    [scrollY]
+  );
+
   return (
     <KeyboardScrollContext.Provider value={registerField}>
       <ScrollView
@@ -255,6 +285,15 @@ export function KeyboardAwareScrollView({
           scrollY?.set(Math.max(0, y));
           onScroll?.(e);
         }}
+        onScrollEndDrag={(e) => {
+          const vy = Math.abs(e.nativeEvent.velocity?.y ?? 0);
+          if (vy < 0.08) {
+            snapIfStoppedInTransition(Math.max(0, e.nativeEvent.contentOffset.y));
+          }
+        }}
+        onMomentumScrollEnd={(e) => {
+          snapIfStoppedInTransition(Math.max(0, e.nativeEvent.contentOffset.y));
+        }}
         contentContainerStyle={[
           contentContainerStyle,
           { paddingBottom: basePaddingBottom + keyboardPad },
@@ -264,6 +303,100 @@ export function KeyboardAwareScrollView({
         {children}
       </ScrollView>
     </KeyboardScrollContext.Provider>
+  );
+}
+
+const BottomSheetKeyboardContext = createContext<{
+  kbTop: number | null;
+  focusTick: number;
+  notifyInputFocus: () => void;
+}>({
+  kbTop: null,
+  focusTick: 0,
+  notifyInputFocus: () => {},
+});
+
+export function useModalInputFocus() {
+  const { notifyInputFocus } = useContext(BottomSheetKeyboardContext);
+  return notifyInputFocus;
+}
+
+export function ModalSheetScrollView({
+  children,
+  contentContainerStyle,
+  onScroll,
+  onTouchEndCapture,
+  ...rest
+}: ScrollViewProps) {
+  const { kbTop, focusTick } = useContext(BottomSheetKeyboardContext);
+  const scrollRef = useRef<ScrollViewHandle | null>(null);
+  const viewportRef = useRef<MeasurableView | null>(null);
+  const scrollYRef = useRef(0);
+
+  const ensureFocusedVisible = useCallback(() => {
+    if (kbTop === null) return;
+    const focused = TextInput.State.currentlyFocusedInput();
+    const viewport = viewportRef.current;
+    if (!focused || !viewport) return;
+
+    viewport.measureInWindow((_vx, vy, _vw, vh) => {
+      if (vh <= 0) return;
+      focused.measureInWindow((_ix, iy, _iw, ih) => {
+        if (ih <= 0) return;
+        const visibleTop = vy + 8;
+        const visibleBottom = Math.min(vy + vh, kbTop) - 14;
+        if (iy + ih > visibleBottom) {
+          const delta = iy + ih - visibleBottom;
+          scrollRef.current?.scrollTo({
+            y: Math.max(0, scrollYRef.current + delta),
+            animated: true,
+          });
+        } else if (iy < visibleTop) {
+          const delta = visibleTop - iy;
+          scrollRef.current?.scrollTo({
+            y: Math.max(0, scrollYRef.current - delta),
+            animated: true,
+          });
+        }
+      });
+    });
+  }, [kbTop]);
+
+  useEffect(() => {
+    if (kbTop === null) return;
+    const delay = focusTick > 0 ? 45 : 70;
+    const timer = setTimeout(ensureFocusedVisible, delay);
+    return () => clearTimeout(timer);
+  }, [kbTop, focusTick, ensureFocusedVisible]);
+
+  return (
+    <View
+      ref={viewportRef}
+      collapsable={false}
+      style={styles.modalScrollViewport}
+      onTouchEndCapture={(e) => {
+        if (kbTop !== null) {
+          setTimeout(ensureFocusedVisible, 55);
+        }
+        onTouchEndCapture?.(e);
+      }}
+    >
+      <ScrollView
+        ref={scrollRef}
+        bounces={false}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        scrollEventThrottle={16}
+        onScroll={(e) => {
+          scrollYRef.current = e.nativeEvent.contentOffset.y;
+          onScroll?.(e);
+        }}
+        contentContainerStyle={contentContainerStyle}
+        {...rest}
+      >
+        {children}
+      </ScrollView>
+    </View>
   );
 }
 
@@ -283,9 +416,16 @@ export function BottomSheetModal({
   shiftStyle?: StyleProp<AnimatedStyle<ViewStyle>>;
 }) {
   const [mounted, setMounted] = useState(visible);
+  const insets = useSafeAreaInsets();
   const toastCtx = useOptionalToast();
+  const backdropRef = useRef<MeasurableView | null>(null);
+  const hideKbTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const backdropOpacity = useSharedValue(visible ? 1 : 0);
   const sheetY = useSharedValue(visible ? 0 : 420);
+  const kbGapSv = useSharedValue(0);
+  const [kbTop, setKbTop] = useState<number | null>(null);
+  const [kbMaxHeight, setKbMaxHeight] = useState<number | null>(null);
+  const [focusTick, setFocusTick] = useState(0);
 
   if (visible && !mounted) {
     setMounted(true);
@@ -297,9 +437,67 @@ export function BottomSheetModal({
   }, [mounted, toastCtx]);
 
   useEffect(() => {
+    if (!mounted) return;
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+
+    const showSub = Keyboard.addListener(showEvent, (e) => {
+      if (hideKbTimerRef.current) {
+        clearTimeout(hideKbTimerRef.current);
+        hideKbTimerRef.current = null;
+      }
+      const screenH = Dimensions.get('screen').height;
+      const kbH = e.endCoordinates.height;
+      const nextKbTop =
+        e.endCoordinates.screenY > 0
+          ? Math.min(e.endCoordinates.screenY, screenH - kbH)
+          : screenH - kbH;
+
+      const applyBounds = (backdropTop: number, backdropBottom: number) => {
+        const bottomGap = Math.max(0, backdropBottom - nextKbTop);
+        const safeTop = Math.max(backdropTop + 10, insets.top + 12);
+        const availableH = Math.max(220, Math.floor(nextKbTop - safeTop - 8));
+        setKbTop(nextKbTop);
+        setKbMaxHeight(availableH);
+        kbGapSv.set(withTiming(bottomGap, { duration: 220, easing: SMOOTH_EASE }));
+      };
+
+      const node = backdropRef.current;
+      if (node) {
+        node.measureInWindow((_x, y, _w, h) => {
+          if (h > 0) {
+            applyBounds(y, y + h);
+          } else {
+            applyBounds(0, screenH);
+          }
+        });
+      } else {
+        applyBounds(0, screenH);
+      }
+    });
+
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      if (hideKbTimerRef.current) clearTimeout(hideKbTimerRef.current);
+      hideKbTimerRef.current = setTimeout(() => {
+        hideKbTimerRef.current = null;
+        setKbTop(null);
+        setKbMaxHeight(null);
+        kbGapSv.set(withTiming(0, { duration: 210, easing: SMOOTH_EASE }));
+      }, 70);
+    });
+
+    return () => {
+      if (hideKbTimerRef.current) clearTimeout(hideKbTimerRef.current);
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, [mounted, insets.top, kbGapSv]);
+
+  useEffect(() => {
     if (visible) {
       backdropOpacity.set(0);
       sheetY.set(380);
+      kbGapSv.set(0);
       requestAnimationFrame(() => {
         backdropOpacity.set(withTiming(1, { duration: 220, easing: SMOOTH_EASE }));
         sheetY.set(withTiming(0, { duration: 250, easing: SMOOTH_EASE }));
@@ -308,21 +506,47 @@ export function BottomSheetModal({
     }
 
     if (!mounted) return;
+    if (hideKbTimerRef.current) {
+      clearTimeout(hideKbTimerRef.current);
+      hideKbTimerRef.current = null;
+    }
     backdropOpacity.set(withTiming(0, { duration: 190, easing: Easing.in(Easing.cubic) }));
     sheetY.set(withTiming(420, { duration: 200, easing: Easing.in(Easing.cubic) }));
-    const timer = setTimeout(() => setMounted(false), 210);
+    kbGapSv.set(withTiming(0, { duration: 180, easing: Easing.in(Easing.cubic) }));
+    const timer = setTimeout(() => {
+      setKbTop(null);
+      setKbMaxHeight(null);
+      setMounted(false);
+    }, 210);
     return () => clearTimeout(timer);
-  }, [visible, mounted, backdropOpacity, sheetY]);
+  }, [visible, mounted, backdropOpacity, sheetY, kbGapSv]);
 
   const scrimStyle = useAnimatedStyle(() => ({
     opacity: backdropOpacity.get(),
   }));
 
   const sheetAnimStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: sheetY.get() }],
+    transform: [{ translateY: sheetY.get() - kbGapSv.get() }],
   }));
 
+  const notifyInputFocus = useCallback(() => {
+    setFocusTick((t) => t + 1);
+  }, []);
+
+  const contextValue = useMemo(
+    () => ({ kbTop, focusTick, notifyInputFocus }),
+    [kbTop, focusTick, notifyInputFocus]
+  );
+
   if (!mounted) return null;
+
+  const boundedMaxHeight =
+    kbMaxHeight !== null
+      ? typeof maxHeight === 'number'
+        ? Math.min(maxHeight, kbMaxHeight)
+        : kbMaxHeight
+      : maxHeight;
+  const effectivePaddingBottom = kbMaxHeight !== null ? 14 : paddingBottom;
 
   return (
     <Modal
@@ -331,7 +555,7 @@ export function BottomSheetModal({
       transparent
       onRequestClose={onClose}
     >
-      <View style={styles.sheetBackdrop}>
+      <View ref={backdropRef} collapsable={false} style={styles.sheetBackdrop}>
         <Animated.View style={[styles.sheetScrim, scrimStyle]}>
           <Pressable
             style={styles.sheetScrimTap}
@@ -344,13 +568,15 @@ export function BottomSheetModal({
         <Animated.View
           style={[
             styles.sheetCard,
-            { paddingBottom, maxHeight },
+            { paddingBottom: effectivePaddingBottom, maxHeight: boundedMaxHeight },
             sheetAnimStyle,
             shiftStyle,
           ]}
         >
           <View style={styles.sheetHandle} />
-          {children}
+          <BottomSheetKeyboardContext.Provider value={contextValue}>
+            {children}
+          </BottomSheetKeyboardContext.Provider>
         </Animated.View>
         <ToastViewport inModal />
       </View>
@@ -440,7 +666,11 @@ export function AnimatedSection({
   );
 
   return (
-    <Animated.View entering={enteringConfig} style={style}>
+    <Animated.View
+      needsOffscreenAlphaCompositing
+      entering={enteringConfig}
+      style={style}
+    >
       {children}
     </Animated.View>
   );
@@ -488,17 +718,50 @@ export function AnimatedProgressBar({
 
 export function useCollapsingHeader() {
   const scrollY = useSharedValue(0);
+  const scrollRef = useRef<React.ComponentRef<typeof Animated.ScrollView> | null>(null);
+  const isMomentum = useSharedValue(false);
   const [headerHeight, setHeaderHeightState] = useState(164);
   const setHeaderHeight = useCallback((next: number) => {
     const rounded = Math.round(next);
     setHeaderHeightState((prev) => (prev === rounded ? prev : rounded));
   }, []);
+
+  const snapScrollToEndpoint = useCallback((y: number) => {
+    if (y > 1 && y < COLLAPSE_DISTANCE) {
+      const targetY = y >= COLLAPSE_DISTANCE * 0.48 ? COLLAPSE_DISTANCE : 0;
+      scrollRef.current?.scrollTo({ y: targetY, animated: true });
+    }
+  }, []);
+
   const scrollHandler = useAnimatedScrollHandler({
     onScroll: (event) => {
       scrollY.set(Math.max(0, event.contentOffset.y));
     },
+    onBeginDrag: () => {
+      isMomentum.set(false);
+    },
+    onMomentumBegin: () => {
+      isMomentum.set(true);
+    },
+    onEndDrag: (event) => {
+      const vy = Math.abs(event.velocity?.y ?? 0);
+      if (vy < 0.08 && !isMomentum.get()) {
+        const y = Math.max(0, event.contentOffset.y);
+        if (y > 1 && y < COLLAPSE_DISTANCE) {
+          runOnJS(snapScrollToEndpoint)(y);
+        }
+      }
+    },
+    onMomentumEnd: (event) => {
+      isMomentum.set(false);
+      const y = Math.max(0, event.contentOffset.y);
+      if (y > 1 && y < COLLAPSE_DISTANCE) {
+        runOnJS(snapScrollToEndpoint)(y);
+      }
+    },
   });
-  return { scrollY, scrollHandler, headerHeight, setHeaderHeight };
+
+  return { scrollY, scrollRef, scrollHandler, headerHeight, setHeaderHeight };
 }
 
 export interface HeaderRightAction {
@@ -618,15 +881,89 @@ export function BrandHeader({
   const expandedHeight = useSharedValue(initialHeight);
   const [measuredExpandedHeight, setMeasuredExpandedHeight] = useState(initialHeight);
   const lastEmittedHeightRef = useRef(0);
+  const headerProgress = useSharedValue(0);
+  const latchTarget = useSharedValue(-1);
+  const snapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearHeaderSnapTimer = useCallback(() => {
+    if (snapTimerRef.current) {
+      clearTimeout(snapTimerRef.current);
+      snapTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleHeaderSnap = useCallback(() => {
+    if (!scrollY) return;
+    if (snapTimerRef.current) clearTimeout(snapTimerRef.current);
+    snapTimerRef.current = setTimeout(() => {
+      snapTimerRef.current = null;
+      const curY = Math.max(0, scrollY.get());
+      if (curY > 1 && curY < COLLAPSE_DISTANCE) {
+        const target = curY >= COLLAPSE_DISTANCE * 0.48 ? 1 : 0;
+        latchTarget.set(target);
+        headerProgress.set(
+          withTiming(target, { duration: 200, easing: SMOOTH_EASE })
+        );
+      }
+    }, 115);
+  }, [headerProgress, latchTarget, scrollY]);
+
+  useEffect(() => {
+    return () => {
+      if (snapTimerRef.current) clearTimeout(snapTimerRef.current);
+    };
+  }, []);
+
+  useAnimatedReaction(
+    () => (scrollY ? Math.max(0, scrollY.get()) : 0),
+    (y) => {
+      if (!scrollY) return;
+      if (y <= 1) {
+        latchTarget.set(-1);
+        cancelAnimation(headerProgress);
+        headerProgress.set(0);
+        runOnJS(clearHeaderSnapTimer)();
+        return;
+      }
+      if (y >= COLLAPSE_DISTANCE) {
+        latchTarget.set(1);
+        if (headerProgress.get() < 0.999) {
+          headerProgress.set(
+            withTiming(1, { duration: 180, easing: SMOOTH_EASE })
+          );
+        } else {
+          headerProgress.set(1);
+        }
+        runOnJS(clearHeaderSnapTimer)();
+        return;
+      }
+
+      const mode = latchTarget.get();
+      if (mode === -1) {
+        cancelAnimation(headerProgress);
+        headerProgress.set(y / COLLAPSE_DISTANCE);
+        runOnJS(scheduleHeaderSnap)();
+      } else if (mode === 0) {
+        if (y > COLLAPSE_DISTANCE * 0.56) {
+          latchTarget.set(1);
+          headerProgress.set(
+            withTiming(1, { duration: 210, easing: SMOOTH_EASE })
+          );
+          runOnJS(clearHeaderSnapTimer)();
+        }
+      } else if (y < COLLAPSE_DISTANCE * 0.36) {
+        latchTarget.set(0);
+        headerProgress.set(
+          withTiming(0, { duration: 210, easing: SMOOTH_EASE })
+        );
+        runOnJS(clearHeaderSnapTimer)();
+      }
+    }
+  );
 
   const headerBgAnimStyle = useAnimatedStyle(() => {
     if (!scrollY) return {};
-    const p = interpolate(
-      scrollY.get(),
-      [0, COLLAPSE_DISTANCE],
-      [0, 1],
-      Extrapolation.CLAMP
-    );
+    const p = headerProgress.get();
     const collapseDelta = Math.max(0, expandedHeight.get() - COLLAPSED_HEADER_HEIGHT);
     return {
       transform: [{ translateY: interpolate(p, [0, 1], [0, -collapseDelta]) }],
@@ -635,23 +972,18 @@ export function BrandHeader({
 
   const eyebrowAnimStyle = useAnimatedStyle(() => {
     if (!scrollY) return {};
-    const p = interpolate(
-      scrollY.get(),
-      [0, COLLAPSE_DISTANCE * 0.45],
-      [0, 1],
-      Extrapolation.CLAMP
-    );
+    const ep = interpolate(headerProgress.get(), [0, 0.45], [0, 1], Extrapolation.CLAMP);
     return {
-      opacity: 1 - p,
-      transform: [{ translateY: interpolate(p, [0, 1], [0, -14]) }],
+      opacity: 1 - ep,
+      transform: [{ translateY: interpolate(ep, [0, 1], [0, -14]) }],
     };
   });
 
   const collapsedTitleAnimStyle = useAnimatedStyle(() => {
     if (!scrollY) return { opacity: 0 };
     const opacity = interpolate(
-      scrollY.get(),
-      [COLLAPSE_DISTANCE * 0.78, COLLAPSE_DISTANCE],
+      headerProgress.get(),
+      [0.78, 1],
       [0, 1],
       Extrapolation.CLAMP
     );
@@ -660,12 +992,7 @@ export function BrandHeader({
 
   const titleAnimStyle = useAnimatedStyle(() => {
     if (!scrollY) return {};
-    const p = interpolate(
-      scrollY.get(),
-      [0, COLLAPSE_DISTANCE],
-      [0, 1],
-      Extrapolation.CLAMP
-    );
+    const p = headerProgress.get();
     const theta = p * (Math.PI / 2);
     // Quarter-circle arc: sweeps right first (sin), then curves upward (1 - cos)
     const arcX = Math.sin(theta);
@@ -674,12 +1001,7 @@ export function BrandHeader({
     const w = titleWidth.get();
     const translateX = 44 * arcX - ((1 - scale) * w) / 2;
     const translateY = -48 * arcY;
-    const opacity = interpolate(
-      scrollY.get(),
-      [COLLAPSE_DISTANCE * 0.78, COLLAPSE_DISTANCE],
-      [1, 0],
-      Extrapolation.CLAMP
-    );
+    const opacity = interpolate(p, [0.78, 1], [1, 0], Extrapolation.CLAMP);
     return {
       opacity,
       transform: [{ translateX }, { translateY }, { scale }],
@@ -688,15 +1010,10 @@ export function BrandHeader({
 
   const subtitleAnimStyle = useAnimatedStyle(() => {
     if (!scrollY) return {};
-    const p = interpolate(
-      scrollY.get(),
-      [0, COLLAPSE_DISTANCE * 0.45],
-      [0, 1],
-      Extrapolation.CLAMP
-    );
+    const sp = interpolate(headerProgress.get(), [0, 0.45], [0, 1], Extrapolation.CLAMP);
     return {
-      opacity: 1 - p,
-      transform: [{ translateY: interpolate(p, [0, 1], [0, -14]) }],
+      opacity: 1 - sp,
+      transform: [{ translateY: interpolate(sp, [0, 1], [0, -14]) }],
     };
   });
 
@@ -1442,6 +1759,9 @@ const styles = StyleSheet.create({
   sheetBackdrop: {
     flex: 1,
     justifyContent: 'flex-end',
+  },
+  modalScrollViewport: {
+    flexShrink: 1,
   },
   sheetScrim: {
     position: 'absolute',

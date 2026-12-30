@@ -152,10 +152,26 @@ export function buildApp(): FastifyInstance {
     return { user: session };
   });
 
+  let leadsSchemaPromise: Promise<void> | null = null;
+  const ensureLeadsSchema = async (): Promise<void> => {
+    if (!leadsSchemaPromise) {
+      leadsSchemaPromise = pool
+        .query(`ALTER TABLE leads ADD COLUMN IF NOT EXISTS logo_url TEXT NOT NULL DEFAULT ''`)
+        .then(() => undefined)
+        .catch((err) => {
+          leadsSchemaPromise = null;
+          throw err;
+        });
+    }
+    return leadsSchemaPromise;
+  };
+
   // Cockpit Dashboard Summary (founder only)
   app.get('/api/dashboard', async (req, reply) => {
     const session = extractSession(req);
     if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+
+    await ensureLeadsSchema();
 
     const [
       projCount,
@@ -176,7 +192,7 @@ export function buildApp(): FastifyInstance {
       pool.query(`SELECT COUNT(*)::int AS cnt FROM daily_updates WHERE update_date = CURRENT_DATE`),
       pool.query(`SELECT COUNT(*)::int AS cnt FROM github_repos`),
       pool.query(
-        `SELECT id, name, email, company, budget_range, desired_timeline, source, status, assigned_partner, sla_deadline_at, created_at
+        `SELECT id, name, email, company, budget_range, desired_timeline, source, status, assigned_partner, logo_url, sla_deadline_at, created_at
          FROM leads
          WHERE status IN ('new', 'contacted')
          ORDER BY sla_deadline_at ASC
@@ -427,6 +443,15 @@ export function buildApp(): FastifyInstance {
     }
   });
 
+  const isProjectLead = (
+    leadPartnerName: string | null | undefined,
+    sessionName: string
+  ): boolean => {
+    const lead = (leadPartnerName ?? '').trim().toLowerCase();
+    if (!lead) return true;
+    return lead === sessionName.trim().toLowerCase();
+  };
+
   app.patch('/api/projects/:id', async (req, reply) => {
     const session = extractSession(req);
     if (!session) return reply.status(401).send({ error: 'Unauthorized' });
@@ -437,6 +462,10 @@ export function buildApp(): FastifyInstance {
     const { id } = req.params as { id: string };
     const body = z
       .object({
+        name: z.string().min(2).max(120).optional(),
+        clientOrg: z.string().min(2).max(120).optional(),
+        clientEmail: z.string().email().optional(),
+        tier: z.enum(['MVP Sprint', 'Dedicated Build', 'Full Lifecycle']).optional(),
         status: z.enum(['scoping', 'prototype', 'staging', 'launched']).optional(),
         currentWeek: z.string().max(40).optional(),
         leadPartnerName: z.string().max(100).optional(),
@@ -456,30 +485,68 @@ export function buildApp(): FastifyInstance {
       return reply.status(404).send({ error: 'Project not found' });
     }
     const row = existing.rows[0];
+    if (!isProjectLead(row.lead_partner_name as string | undefined, session.name)) {
+      return reply
+        .status(403)
+        .send({ error: 'Only the build lead can edit or update this build' });
+    }
 
     const upd = await pool.query(
       `UPDATE projects
-       SET status = $1,
-           current_week = $2,
-           lead_partner_name = $3,
-           staging_url = $4,
-           prototype_url = $5,
-           repo_url = $6,
-           summary = $7
-       WHERE id = $8
+       SET name = $1,
+           client_org = $2,
+           client_email = $3,
+           tier = $4,
+           status = $5,
+           current_week = $6,
+           lead_partner_name = $7,
+           staging_url = $8,
+           prototype_url = $9,
+           repo_url = $10,
+           summary = $11
+       WHERE id = $12
        RETURNING *`,
       [
+        body.data.name?.trim() ?? row.name,
+        body.data.clientOrg?.trim() ?? row.client_org,
+        body.data.clientEmail?.trim().toLowerCase() ?? row.client_email,
+        body.data.tier ?? row.tier,
         body.data.status ?? row.status,
-        body.data.currentWeek ?? row.current_week,
-        body.data.leadPartnerName ?? row.lead_partner_name,
+        body.data.currentWeek?.trim() ?? row.current_week,
+        body.data.leadPartnerName?.trim() || row.lead_partner_name,
         body.data.stagingUrl !== undefined ? body.data.stagingUrl : row.staging_url,
         body.data.prototypeUrl !== undefined ? body.data.prototypeUrl : row.prototype_url,
         body.data.repoUrl !== undefined ? body.data.repoUrl : row.repo_url,
-        body.data.summary ?? row.summary,
+        body.data.summary !== undefined ? body.data.summary.trim() : row.summary,
         id,
       ]
     );
     return { project: upd.rows[0] };
+  });
+
+  app.delete('/api/projects/:id', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+    if (session.role !== 'founder') {
+      return reply.status(403).send({ error: 'Founder access required' });
+    }
+
+    const { id } = req.params as { id: string };
+    const existing = await pool.query(
+      `SELECT id, lead_partner_name FROM projects WHERE id = $1`,
+      [id]
+    );
+    if (existing.rowCount === 0) {
+      return reply.status(404).send({ error: 'Project not found' });
+    }
+    if (!isProjectLead(existing.rows[0].lead_partner_name as string | undefined, session.name)) {
+      return reply
+        .status(403)
+        .send({ error: 'Only the build lead can delete this build' });
+    }
+
+    await pool.query(`DELETE FROM projects WHERE id = $1`, [id]);
+    return { deleted: true, id };
   });
 
   // Approve or move milestone status
@@ -499,13 +566,21 @@ export function buildApp(): FastifyInstance {
     }
 
     const mRes = await pool.query(
-      `SELECT m.*, p.client_email FROM milestones m JOIN projects p ON p.id = m.project_id WHERE m.id = $1`,
+      `SELECT m.*, p.client_email, p.lead_partner_name FROM milestones m JOIN projects p ON p.id = m.project_id WHERE m.id = $1`,
       [id]
     );
     if (mRes.rowCount === 0) {
       return reply.status(404).send({ error: 'Milestone not found' });
     }
     const existing = mRes.rows[0];
+    if (
+      session.role === 'founder' &&
+      !isProjectLead(existing.lead_partner_name as string | undefined, session.name)
+    ) {
+      return reply
+        .status(403)
+        .send({ error: 'Only the build lead can update milestone gates' });
+    }
     if (
       session.role !== 'founder' &&
       existing.client_email.toLowerCase() !== session.email.toLowerCase()
@@ -547,6 +622,19 @@ export function buildApp(): FastifyInstance {
       return reply.status(400).send({ error: 'Update summary is required' });
     }
 
+    const projCheck = await pool.query(
+      `SELECT lead_partner_name FROM projects WHERE id = $1`,
+      [id]
+    );
+    if (projCheck.rowCount === 0) {
+      return reply.status(404).send({ error: 'Project not found' });
+    }
+    if (!isProjectLead(projCheck.rows[0].lead_partner_name as string | undefined, session.name)) {
+      return reply
+        .status(403)
+        .send({ error: 'Only the build lead can publish build updates' });
+    }
+
     const uRes = await pool.query(
       `SELECT title FROM users WHERE id = $1`,
       [session.userId]
@@ -584,11 +672,19 @@ export function buildApp(): FastifyInstance {
     }
 
     const projRes = await pool.query(
-      `SELECT id, client_email FROM projects WHERE id = $1`,
+      `SELECT id, client_email, lead_partner_name FROM projects WHERE id = $1`,
       [id]
     );
     if (projRes.rowCount === 0) {
       return reply.status(404).send({ error: 'Project not found' });
+    }
+    if (
+      session.role === 'founder' &&
+      !isProjectLead(projRes.rows[0].lead_partner_name as string | undefined, session.name)
+    ) {
+      return reply
+        .status(403)
+        .send({ error: 'Only the build lead can log feedback on this build' });
     }
     if (
       session.role !== 'founder' &&
@@ -632,11 +728,19 @@ export function buildApp(): FastifyInstance {
     }
 
     const existing = await pool.query(
-      `SELECT f.id, p.client_email FROM feedback_items f JOIN projects p ON p.id = f.project_id WHERE f.id = $1`,
+      `SELECT f.id, p.client_email, p.lead_partner_name FROM feedback_items f JOIN projects p ON p.id = f.project_id WHERE f.id = $1`,
       [id]
     );
     if (existing.rowCount === 0) {
       return reply.status(404).send({ error: 'Feedback not found' });
+    }
+    if (
+      session.role === 'founder' &&
+      !isProjectLead(existing.rows[0].lead_partner_name as string | undefined, session.name)
+    ) {
+      return reply
+        .status(403)
+        .send({ error: 'Only the build lead can update feedback status' });
     }
     if (
       session.role !== 'founder' &&
@@ -661,13 +765,23 @@ export function buildApp(): FastifyInstance {
     }
 
     const { id } = req.params as { id: string };
+    const existing = await pool.query(
+      `SELECT v.id, p.lead_partner_name FROM vault_items v JOIN projects p ON p.id = v.project_id WHERE v.id = $1`,
+      [id]
+    );
+    if (existing.rowCount === 0) {
+      return reply.status(404).send({ error: 'Vault item not found' });
+    }
+    if (!isProjectLead(existing.rows[0].lead_partner_name as string | undefined, session.name)) {
+      return reply
+        .status(403)
+        .send({ error: 'Only the build lead can update handover items' });
+    }
+
     const upd = await pool.query(
       `UPDATE vault_items SET completed = NOT completed, updated_at = NOW() WHERE id = $1 RETURNING *`,
       [id]
     );
-    if (upd.rowCount === 0) {
-      return reply.status(404).send({ error: 'Vault item not found' });
-    }
     return { vaultItem: upd.rows[0] };
   });
 
@@ -679,13 +793,21 @@ export function buildApp(): FastifyInstance {
       return reply.status(403).send({ error: 'Founder access required' });
     }
 
+    await ensureLeadsSchema();
     const res = await pool.query(
       `SELECT * FROM leads ORDER BY CASE WHEN status = 'new' THEN 0 WHEN status = 'contacted' THEN 1 WHEN status = 'scoped' THEN 2 WHEN status = 'won' THEN 3 ELSE 4 END, created_at DESC`
     );
     return { leads: res.rows };
   });
 
+  const isLeadOwner = (assignedPartner: string | null | undefined, sessionName: string) => {
+    const owner = (assignedPartner ?? '').trim().toLowerCase();
+    if (!owner || owner === 'unassigned') return true;
+    return owner === sessionName.trim().toLowerCase();
+  };
+
   app.post('/api/leads', async (req, reply) => {
+    const session = extractSession(req);
     const body = z
       .object({
         name: z.string().min(2).max(120),
@@ -697,6 +819,8 @@ export function buildApp(): FastifyInstance {
         source: z
           .enum(['website_contact', 'cal_booking', 'mobile_app', 'manual'])
           .default('mobile_app'),
+        assignedPartner: z.string().max(100).optional(),
+        logoUrl: z.string().max(500).default(''),
       })
       .safeParse(req.body);
 
@@ -704,9 +828,14 @@ export function buildApp(): FastifyInstance {
       return reply.status(400).send({ error: 'Invalid lead payload' });
     }
 
+    await ensureLeadsSchema();
+    const defaultOwner =
+      body.data.assignedPartner?.trim() ||
+      (session?.role === 'founder' ? session.name : 'Unassigned');
+
     const ins = await pool.query(
-      `INSERT INTO leads (name, email, company, budget_range, desired_timeline, project_description, source)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+      `INSERT INTO leads (name, email, company, budget_range, desired_timeline, project_description, source, assigned_partner, logo_url)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
        RETURNING *`,
       [
         body.data.name.trim(),
@@ -716,6 +845,8 @@ export function buildApp(): FastifyInstance {
         body.data.desiredTimeline.trim(),
         body.data.projectDescription.trim(),
         body.data.source,
+        defaultOwner,
+        body.data.logoUrl.trim(),
       ]
     );
 
@@ -732,9 +863,16 @@ export function buildApp(): FastifyInstance {
     const { id } = req.params as { id: string };
     const body = z
       .object({
+        name: z.string().min(2).max(120).optional(),
+        email: z.string().email().optional(),
+        company: z.string().max(120).optional(),
+        budgetRange: z.string().max(60).optional(),
+        desiredTimeline: z.string().max(80).optional(),
+        projectDescription: z.string().min(4).max(2000).optional(),
         status: z.enum(['new', 'contacted', 'scoped', 'won', 'archived']).optional(),
         assignedPartner: z.string().max(100).optional(),
         scopeNotes: z.string().max(2000).optional(),
+        logoUrl: z.string().max(500).optional(),
       })
       .safeParse(req.body);
 
@@ -742,28 +880,73 @@ export function buildApp(): FastifyInstance {
       return reply.status(400).send({ error: 'Invalid update payload' });
     }
 
+    await ensureLeadsSchema();
     const existing = await pool.query(`SELECT * FROM leads WHERE id = $1`, [id]);
     if (existing.rowCount === 0) {
       return reply.status(404).send({ error: 'Lead not found' });
     }
     const row = existing.rows[0];
+    if (!isLeadOwner(row.assigned_partner as string | undefined, session.name)) {
+      return reply
+        .status(403)
+        .send({ error: 'Only the lead owner can edit or update this lead' });
+    }
 
     const upd = await pool.query(
       `UPDATE leads
-       SET status = $1,
-           assigned_partner = $2,
-           scope_notes = $3
-       WHERE id = $4
+       SET name = $1,
+           email = $2,
+           company = $3,
+           budget_range = $4,
+           desired_timeline = $5,
+           project_description = $6,
+           status = $7,
+           assigned_partner = $8,
+           scope_notes = $9,
+           logo_url = $10
+       WHERE id = $11
        RETURNING *`,
       [
+        body.data.name?.trim() ?? row.name,
+        body.data.email?.trim() ?? row.email,
+        body.data.company !== undefined ? body.data.company.trim() : row.company,
+        body.data.budgetRange?.trim() ?? row.budget_range,
+        body.data.desiredTimeline?.trim() ?? row.desired_timeline,
+        body.data.projectDescription?.trim() ?? row.project_description,
         body.data.status ?? row.status,
-        body.data.assignedPartner ?? row.assigned_partner,
-        body.data.scopeNotes ?? row.scope_notes,
+        body.data.assignedPartner !== undefined
+          ? body.data.assignedPartner.trim() || 'Unassigned'
+          : row.assigned_partner,
+        body.data.scopeNotes !== undefined ? body.data.scopeNotes.trim() : row.scope_notes,
+        body.data.logoUrl !== undefined ? body.data.logoUrl.trim() : (row.logo_url ?? ''),
         id,
       ]
     );
 
     return { lead: upd.rows[0] };
+  });
+
+  app.delete('/api/leads/:id', async (req, reply) => {
+    const session = extractSession(req);
+    if (!session) return reply.status(401).send({ error: 'Unauthorized' });
+    if (session.role !== 'founder') {
+      return reply.status(403).send({ error: 'Founder access required' });
+    }
+
+    const { id } = req.params as { id: string };
+    const existing = await pool.query(`SELECT id, assigned_partner FROM leads WHERE id = $1`, [id]);
+    if (existing.rowCount === 0) {
+      return reply.status(404).send({ error: 'Lead not found' });
+    }
+    const assignedPartner = existing.rows[0].assigned_partner as string | undefined;
+    if (!isLeadOwner(assignedPartner, session.name)) {
+      return reply
+        .status(403)
+        .send({ error: 'Only the lead owner can delete this lead' });
+    }
+
+    await pool.query(`DELETE FROM leads WHERE id = $1`, [id]);
+    return { deleted: true, id };
   });
 
   // Product Pulses (GLAD HMS & SettleDesk)

@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Keyboard,
@@ -22,11 +22,12 @@ import {
   CardDetailsButton,
   DetailRow,
   FounderAvatar,
+  ModalSheetScrollView,
   ScalePressable,
   StatusPill,
   useCollapsingHeader,
-  useKeyboardShift,
 } from '@/components/GladUi';
+import { TappingHandLoader } from '@/components/TappingHandLoader';
 import {
   GladColors,
   GladFonts,
@@ -58,7 +59,7 @@ export default function TasksScreen() {
   const toast = useToast();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { scrollY, scrollHandler, headerHeight, setHeaderHeight } = useCollapsingHeader();
+  const { scrollY, scrollRef, scrollHandler, headerHeight, setHeaderHeight } = useCollapsingHeader();
 
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
@@ -111,9 +112,6 @@ export default function TasksScreen() {
     setClientVisible(task.client_visible);
     setComposerOpen(true);
   };
-
-  const formRef = useRef<React.ComponentRef<typeof View> | null>(null);
-  const { animatedShiftStyle, registerFocusedView } = useKeyboardShift(18);
 
   const load = useCallback(
     async (isRefresh = false) => {
@@ -278,13 +276,14 @@ export default function TasksScreen() {
           }}
         />
         <Animated.ScrollView
+          ref={scrollRef}
           onScroll={scrollHandler}
           scrollEventThrottle={16}
           contentContainerStyle={[
             styles.container,
             {
               paddingTop: headerHeight + 10,
-              paddingBottom: Math.max(insets.bottom, 24) + 24,
+              paddingBottom: Math.max(insets.bottom, 24) + 72,
             },
           ]}
           showsVerticalScrollIndicator={false}
@@ -322,7 +321,7 @@ export default function TasksScreen() {
 
         {loading && tasks.length === 0 ? (
           <View style={styles.loadingWrap}>
-            <ActivityIndicator size="large" color={GladColors.primary} />
+            <TappingHandLoader />
           </View>
         ) : visibleTasks.length === 0 ? (
           <View style={styles.emptyCard}>
@@ -383,7 +382,6 @@ export default function TasksScreen() {
           setEditingTask(null);
         }}
         paddingBottom={Math.max(insets.bottom, 24) + 12}
-        shiftStyle={animatedShiftStyle}
       >
         <View style={styles.rowBetween}>
               <Text style={styles.sheetTitle}>
@@ -400,16 +398,10 @@ export default function TasksScreen() {
               </Pressable>
             </View>
 
-            <ScrollView
-              bounces={false}
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={styles.sheetBody}
-            >
-              <View ref={formRef} collapsable={false} style={styles.sheetBody}>
+            <ModalSheetScrollView contentContainerStyle={styles.sheetBody}>
+              <View style={styles.sheetBody}>
                 <TextInput
                   value={title}
-                  onFocus={() => registerFocusedView(formRef.current)}
                   onChangeText={setTitle}
                   placeholder="Task title"
                   placeholderTextColor={GladColors.fgDim}
@@ -417,7 +409,6 @@ export default function TasksScreen() {
                 />
                 <TextInput
                   value={description}
-                  onFocus={() => registerFocusedView(formRef.current)}
                   onChangeText={setDescription}
                   placeholder="Details or acceptance criteria..."
                   placeholderTextColor={GladColors.fgDim}
@@ -540,7 +531,7 @@ export default function TasksScreen() {
                   )}
                 </ScalePressable>
               </View>
-            </ScrollView>
+            </ModalSheetScrollView>
       </BottomSheetModal>
 
       <BottomSheetModal
@@ -799,7 +790,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sheetBody: { gap: 10, paddingBottom: 8 },
+  sheetBody: { gap: 10, paddingBottom: 18 },
   input: {
     backgroundColor: GladColors.surface,
     borderRadius: GladRadii.md,

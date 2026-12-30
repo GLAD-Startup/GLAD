@@ -413,6 +413,7 @@ export interface LeadItem {
   status: 'new' | 'contacted' | 'scoped' | 'won' | 'archived';
   assigned_partner: string;
   scope_notes: string;
+  logo_url?: string;
   sla_deadline_at: string;
   created_at: string;
 }
@@ -621,6 +622,10 @@ export const gladApi = {
   updateProject: (
     id: string,
     payload: {
+      name?: string;
+      clientOrg?: string;
+      clientEmail?: string;
+      tier?: ProjectSummary['tier'];
       status?: ProjectSummary['status'];
       currentWeek?: string;
       leadPartnerName?: string;
@@ -634,6 +639,12 @@ export const gladApi = {
     request<{ project: ProjectSummary }>(
       `/api/projects/${id}`,
       { method: 'PATCH', body: JSON.stringify(payload) },
+      token
+    ),
+  deleteProject: (id: string, token: string) =>
+    request<{ deleted: boolean; id: string }>(
+      `/api/projects/${id}`,
+      { method: 'DELETE' },
       token
     ),
   updateMilestoneStatus: (
@@ -685,31 +696,53 @@ export const gladApi = {
     ),
   getLeads: (token: string) =>
     request<{ leads: LeadItem[] }>('/api/leads', {}, token),
-  createLead: (payload: {
-    name: string;
-    email: string;
-    company?: string;
-    budgetRange?: string;
-    desiredTimeline?: string;
-    projectDescription: string;
-    source?: 'website_contact' | 'cal_booking' | 'mobile_app' | 'manual';
-  }) =>
-    request<{ lead: LeadItem }>('/api/leads', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+  createLead: (
+    payload: {
+      name: string;
+      email: string;
+      company?: string;
+      budgetRange?: string;
+      desiredTimeline?: string;
+      projectDescription: string;
+      source?: 'website_contact' | 'cal_booking' | 'mobile_app' | 'manual';
+      assignedPartner?: string;
+      logoUrl?: string;
+    },
+    token?: string
+  ) =>
+    request<{ lead: LeadItem }>(
+      '/api/leads',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      token
+    ),
   updateLead: (
     leadId: string,
     payload: {
+      name?: string;
+      email?: string;
+      company?: string;
+      budgetRange?: string;
+      desiredTimeline?: string;
+      projectDescription?: string;
       status?: LeadItem['status'];
       assignedPartner?: string;
       scopeNotes?: string;
+      logoUrl?: string;
     },
     token: string
   ) =>
     request<{ lead: LeadItem }>(
       `/api/leads/${leadId}`,
       { method: 'PATCH', body: JSON.stringify(payload) },
+      token
+    ),
+  deleteLead: (leadId: string, token: string) =>
+    request<{ deleted: boolean; id: string }>(
+      `/api/leads/${leadId}`,
+      { method: 'DELETE' },
       token
     ),
   getProductPulses: (token: string) =>

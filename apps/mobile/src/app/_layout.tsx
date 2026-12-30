@@ -63,7 +63,8 @@ function RootNavigator({ fontsLoaded }: { fontsLoaded: boolean }) {
       <Stack
         screenOptions={{
           headerShown: false,
-          animation: 'fade_from_bottom',
+          animation: 'ios_from_right',
+          gestureEnabled: true,
           contentStyle: { backgroundColor: user ? GladColors.bg : '#FFFFFF' },
         }}
       >
@@ -72,12 +73,12 @@ function RootNavigator({ fontsLoaded }: { fontsLoaded: boolean }) {
         </Stack.Protected>
         <Stack.Protected guard={Boolean(user)} redirectTo="/login">
           <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
-          <Stack.Screen name="project/[id]" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="tasks" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="daily-updates" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="people" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="github" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="mail" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="project/[id]" options={{ animation: 'ios_from_right' }} />
+          <Stack.Screen name="tasks" options={{ animation: 'ios_from_right' }} />
+          <Stack.Screen name="daily-updates" options={{ animation: 'ios_from_right' }} />
+          <Stack.Screen name="people" options={{ animation: 'ios_from_right' }} />
+          <Stack.Screen name="github" options={{ animation: 'ios_from_right' }} />
+          <Stack.Screen name="mail" options={{ animation: 'ios_from_right' }} />
         </Stack.Protected>
       </Stack>
     </>

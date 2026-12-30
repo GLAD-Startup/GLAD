@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   Keyboard,
@@ -22,11 +22,12 @@ import {
   CardDetailsButton,
   DetailRow,
   FounderAvatar,
+  ModalSheetScrollView,
   ScalePressable,
   StatusPill,
   useCollapsingHeader,
-  useKeyboardShift,
 } from '@/components/GladUi';
+import { TappingHandLoader } from '@/components/TappingHandLoader';
 import {
   GladColors,
   GladFonts,
@@ -43,7 +44,7 @@ export default function DailyUpdatesScreen() {
   const toast = useToast();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { scrollY, scrollHandler, headerHeight, setHeaderHeight } = useCollapsingHeader();
+  const { scrollY, scrollRef, scrollHandler, headerHeight, setHeaderHeight } = useCollapsingHeader();
 
   const [updates, setUpdates] = useState<DailyUpdateItem[]>([]);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
@@ -95,9 +96,6 @@ export default function DailyUpdatesScreen() {
     setClientVisible(upd.client_visible);
     setComposerOpen(true);
   };
-
-  const formRef = useRef<React.ComponentRef<typeof View> | null>(null);
-  const { animatedShiftStyle, registerFocusedView } = useKeyboardShift(18);
 
   const load = useCallback(
     async (isRefresh = false) => {
@@ -232,13 +230,14 @@ export default function DailyUpdatesScreen() {
           }}
         />
         <Animated.ScrollView
+          ref={scrollRef}
           onScroll={scrollHandler}
           scrollEventThrottle={16}
           contentContainerStyle={[
             styles.container,
             {
               paddingTop: headerHeight + 10,
-              paddingBottom: Math.max(insets.bottom, 24) + 24,
+              paddingBottom: Math.max(insets.bottom, 24) + 72,
             },
           ]}
           showsVerticalScrollIndicator={false}
@@ -254,7 +253,7 @@ export default function DailyUpdatesScreen() {
 
         {loading && updates.length === 0 ? (
           <View style={styles.loadingWrap}>
-            <ActivityIndicator size="large" color={GladColors.primary} />
+            <TappingHandLoader />
           </View>
         ) : updates.length === 0 ? (
           <View style={styles.emptyCard}>
@@ -322,7 +321,6 @@ export default function DailyUpdatesScreen() {
           setEditingUpdate(null);
         }}
         paddingBottom={Math.max(insets.bottom, 24) + 12}
-        shiftStyle={animatedShiftStyle}
       >
         <View style={styles.rowBetween}>
               <Text style={styles.sheetTitle}>
@@ -339,13 +337,8 @@ export default function DailyUpdatesScreen() {
               </Pressable>
             </View>
 
-            <ScrollView
-              bounces={false}
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={styles.sheetBody}
-            >
-              <View ref={formRef} collapsable={false} style={styles.sheetBody}>
+            <ModalSheetScrollView contentContainerStyle={styles.sheetBody}>
+              <View style={styles.sheetBody}>
                 <Text style={styles.fieldLabel}>Status</Text>
                 <View style={styles.chipWrap}>
                   {(['shipping', 'on_track', 'blocked'] as const).map((m) => (
@@ -368,7 +361,6 @@ export default function DailyUpdatesScreen() {
 
                 <TextInput
                   value={yesterdaySummary}
-                  onFocus={() => registerFocusedView(formRef.current)}
                   onChangeText={setYesterdaySummary}
                   placeholder="Yesterday: what shipped or moved forward?"
                   placeholderTextColor={GladColors.fgDim}
@@ -377,7 +369,6 @@ export default function DailyUpdatesScreen() {
                 />
                 <TextInput
                   value={todayPlan}
-                  onFocus={() => registerFocusedView(formRef.current)}
                   onChangeText={setTodayPlan}
                   placeholder="Today: main goal & deliverables..."
                   placeholderTextColor={GladColors.fgDim}
@@ -386,7 +377,6 @@ export default function DailyUpdatesScreen() {
                 />
                 <TextInput
                   value={blockers}
-                  onFocus={() => registerFocusedView(formRef.current)}
                   onChangeText={setBlockers}
                   placeholder="Blockers (optional)"
                   placeholderTextColor={GladColors.fgDim}
@@ -455,7 +445,7 @@ export default function DailyUpdatesScreen() {
                   )}
                 </ScalePressable>
               </View>
-            </ScrollView>
+            </ModalSheetScrollView>
       </BottomSheetModal>
 
       <BottomSheetModal
@@ -744,7 +734,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sheetBody: { gap: 10, paddingBottom: 8 },
+  sheetBody: { gap: 10, paddingBottom: 18 },
   input: {
     backgroundColor: GladColors.surface,
     borderRadius: GladRadii.md,

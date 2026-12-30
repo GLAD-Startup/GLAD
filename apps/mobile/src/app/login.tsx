@@ -28,6 +28,7 @@ import {
   BottomSheetModal,
   BrandLogo,
   FounderAvatar,
+  ModalSheetScrollView,
   ScalePressable,
   StatusPill,
   useKeyboardShift,
@@ -92,14 +93,9 @@ export default function LoginScreen() {
   const insets = useSafeAreaInsets();
   const toast = useToast();
   const mainFormRef = useRef<React.ComponentRef<typeof View> | null>(null);
-  const serverSheetFormRef = useRef<React.ComponentRef<typeof View> | null>(null);
   const {
     animatedShiftStyle: mainShiftStyle,
     registerFocusedView: registerMainFocus,
-  } = useKeyboardShift(18);
-  const {
-    animatedShiftStyle: modalShiftStyle,
-    registerFocusedView: registerModalFocus,
   } = useKeyboardShift(18);
 
   const [email, setEmail] = useState('');
@@ -500,7 +496,6 @@ export default function LoginScreen() {
         onClose={() => setServerSheetOpen(false)}
         paddingBottom={Math.max(insets.bottom, 24) + 16}
         maxHeight="78%"
-        shiftStyle={modalShiftStyle}
       >
         <View style={styles.sheetHeader}>
               <View style={styles.sheetTitleWrap}>
@@ -526,12 +521,7 @@ export default function LoginScreen() {
               </Pressable>
             </View>
 
-            <ScrollView
-              bounces={false}
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={styles.serverForm}
-            >
+            <ModalSheetScrollView contentContainerStyle={styles.serverForm}>
               <Text style={styles.fieldGroupLabel}>Connection Mode</Text>
               <View style={styles.modeGrid}>
                 {(
@@ -594,13 +584,12 @@ export default function LoginScreen() {
                 })}
               </View>
 
-              <View ref={serverSheetFormRef} collapsable={false} style={styles.serverForm}>
+              <View style={styles.serverForm}>
                 <Text style={styles.fieldGroupLabel}>Custom Endpoint URL</Text>
                 <View style={styles.serverInputWrap}>
                   <Ionicons name="link-outline" size={17} color={GladColors.fgMuted} />
                   <TextInput
                     value={serverDraft}
-                    onFocus={() => registerModalFocus(serverSheetFormRef.current)}
                     onChangeText={setServerDraft}
                     placeholder="http://192.168.x.x:4002"
                     placeholderTextColor={GladColors.fgDim}
@@ -649,7 +638,7 @@ export default function LoginScreen() {
                   </ScalePressable>
                 </View>
               </View>
-            </ScrollView>
+            </ModalSheetScrollView>
       </BottomSheetModal>
     </View>
   );

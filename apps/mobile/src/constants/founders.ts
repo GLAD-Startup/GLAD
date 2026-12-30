@@ -28,8 +28,8 @@ export const FOUNDER_PORTRAITS: Record<FounderKey, FounderPortraitSpec> = {
     headCenterXPct: 0.479,
     topYPct: 0.041,
     topPaddingPct: 0.06,
-    heroHeightPct: '78%',
-    heroRightOffset: -8,
+    heroHeightPct: '75%',
+    heroRightOffset: -13,
     heroBottomOffset: -2,
   },
   jatin: {

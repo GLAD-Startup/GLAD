@@ -1,6 +1,5 @@
 import React, { useCallback, useState } from 'react';
 import {
-  ActivityIndicator,
   Keyboard,
   Linking,
   Pressable,
@@ -24,6 +23,7 @@ import {
   StatusPill,
   useCollapsingHeader,
 } from '@/components/GladUi';
+import { TappingHandLoader } from '@/components/TappingHandLoader';
 import {
   GladColors,
   GladFonts,
@@ -199,6 +199,14 @@ export default function ProjectDetailScreen() {
     }
   };
 
+  const isOwnBuild = Boolean(
+    project &&
+      user?.role === 'founder' &&
+      (!project.lead_partner_name.trim() ||
+        project.lead_partner_name.trim().toLowerCase() ===
+          (user?.name ?? '').trim().toLowerCase())
+  );
+
   const completedVaultCount = vault.filter((v) => v.completed).length;
   const approvedGates = milestones.filter((m) => m.status === 'approved').length;
   const gateProgress = milestones.length > 0 ? approvedGates / milestones.length : 0;
@@ -220,7 +228,7 @@ export default function ProjectDetailScreen() {
         <KeyboardAwareScrollView
           scrollY={scrollY}
           style={styles.screen}
-          basePaddingBottom={48}
+          basePaddingBottom={112}
           contentContainerStyle={[
             styles.container,
             { paddingTop: headerHeight + 10 },
@@ -237,7 +245,7 @@ export default function ProjectDetailScreen() {
         >
         {loading && !project ? (
           <View style={styles.loadingWrap}>
-            <ActivityIndicator size="large" color={GladColors.primary} />
+            <TappingHandLoader />
           </View>
         ) : project ? (
           <>
@@ -289,6 +297,15 @@ export default function ProjectDetailScreen() {
                   </ScalePressable>
                 ) : null}
               </View>
+
+              {!isOwnBuild ? (
+                <View style={styles.readOnlyBanner}>
+                  <Ionicons name="lock-closed-outline" size={14} color={GladColors.fgMuted} />
+                  <Text style={styles.readOnlyBannerText}>
+                    Led by {project.lead_partner_name} · Read-only view
+                  </Text>
+                </View>
+              ) : null}
             </AnimatedSection>
 
             {/* Linked GitHub Repo Status (Founder) */}
@@ -431,7 +448,7 @@ export default function ProjectDetailScreen() {
                         </ScalePressable>
                       ) : null}
 
-                      {m.status === 'in_review' ? (
+                      {isOwnBuild && m.status === 'in_review' ? (
                         <ScalePressable
                           onPress={() => handleMilestoneTransition(m, 'approved')}
                           style={styles.smallPrimaryBtn}
@@ -440,7 +457,7 @@ export default function ProjectDetailScreen() {
                         </ScalePressable>
                       ) : null}
 
-                      {user?.role === 'founder' && m.status === 'pending' ? (
+                      {isOwnBuild && m.status === 'pending' ? (
                         <ScalePressable
                           onPress={() => handleMilestoneTransition(m, 'in_review')}
                           style={styles.smallPrimaryBtn}
@@ -457,6 +474,7 @@ export default function ProjectDetailScreen() {
             {/* Staging Feedback */}
             <AnimatedSection delay={120} style={styles.section}>
               <Text style={styles.sectionTitle}>Staging Feedback ({feedback.length})</Text>
+              {isOwnBuild ? (
               <View style={styles.card}>
                 <Text style={styles.subLabel}>Log review item against current build</Text>
                 <View style={styles.kindRow}>
@@ -522,12 +540,13 @@ export default function ProjectDetailScreen() {
                   </Text>
                 </ScalePressable>
               </View>
+              ) : null}
 
               {feedback.map((item) => (
                 <ScalePressable
                   key={item.id}
                   onPress={() => handleCycleFeedback(item)}
-                  disabled={user?.role !== 'founder'}
+                  disabled={!isOwnBuild}
                   style={styles.card}
                 >
                   <View style={styles.rowBetween}>
@@ -550,7 +569,7 @@ export default function ProjectDetailScreen() {
                   <Text style={styles.bodyText}>{item.notes}</Text>
                   <Text style={styles.metaText}>
                     {item.author_name}
-                    {user?.role === 'founder' ? ' · Tap card to advance status' : ''}
+                    {isOwnBuild ? ' · Tap card to advance status' : ''}
                   </Text>
                 </ScalePressable>
               ))}
@@ -559,7 +578,7 @@ export default function ProjectDetailScreen() {
             {/* Studio Updates */}
             <AnimatedSection delay={160} style={styles.section}>
               <Text style={styles.sectionTitle}>Studio Updates</Text>
-              {user?.role === 'founder' && (
+              {isOwnBuild && (
                 <View style={styles.card}>
                   <KeyboardField>
                     {(onFieldFocus) => (
@@ -612,7 +631,7 @@ export default function ProjectDetailScreen() {
                 <ScalePressable
                   key={v.id}
                   onPress={() => {
-                    if (user?.role === 'founder') {
+                    if (isOwnBuild) {
                       handleToggleVault(v);
                     } else if (v.value_url) {
                       Linking.openURL(v.value_url);
@@ -783,4 +802,17 @@ const styles = StyleSheet.create({
     ...GladShadows.card,
   },
   vaultLabel: { fontFamily: GladFonts.semibold, fontSize: 14, color: GladColors.fg },
+  readOnlyBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: GladColors.line,
+  },
+  readOnlyBannerText: {
+    fontFamily: GladFonts.medium,
+    fontSize: 12.5,
+    color: GladColors.fgMuted,
+  },
 });

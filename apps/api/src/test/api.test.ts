@@ -113,15 +113,57 @@ test('lead ingest & founder triage persist in PostgreSQL', async () => {
   });
   assert.equal(unauthLeads.statusCode, 401);
 
-  // Founder triages lead
+  // Founder triages & edits unassigned lead, claiming ownership
   const triage = await app.inject({
     method: 'PATCH',
     url: `/api/leads/${createdLeadId}`,
     headers: { authorization: `Bearer ${founderToken}` },
-    payload: { status: 'contacted', scopeNotes: 'Discovery scheduled for Monday.' },
+    payload: {
+      status: 'contacted',
+      company: 'Test Corp Global',
+      assignedPartner: 'Somesh Rajput',
+      scopeNotes: 'Discovery scheduled for Monday.',
+      logoUrl: 'https://example.com/logo.png',
+    },
   });
   assert.equal(triage.statusCode, 200);
   assert.equal(triage.json().lead.status, 'contacted');
+  assert.equal(triage.json().lead.company, 'Test Corp Global');
+  assert.equal(triage.json().lead.logo_url, 'https://example.com/logo.png');
+
+  // Another founder cannot edit or delete a lead owned by Somesh Rajput
+  const arjunSession = await app.inject({
+    method: 'POST',
+    url: '/api/auth/session',
+    payload: { email: 'arjun@gladstudio.net' },
+  });
+  assert.equal(arjunSession.statusCode, 200);
+  const arjunToken = arjunSession.json().token as string;
+
+  const blockedEdit = await app.inject({
+    method: 'PATCH',
+    url: `/api/leads/${createdLeadId}`,
+    headers: { authorization: `Bearer ${arjunToken}` },
+    payload: { status: 'won' },
+  });
+  assert.equal(blockedEdit.statusCode, 403);
+
+  const blockedDelete = await app.inject({
+    method: 'DELETE',
+    url: `/api/leads/${createdLeadId}`,
+    headers: { authorization: `Bearer ${arjunToken}` },
+  });
+  assert.equal(blockedDelete.statusCode, 403);
+
+  // Owner (Somesh) can delete their own lead
+  const ownerDelete = await app.inject({
+    method: 'DELETE',
+    url: `/api/leads/${createdLeadId}`,
+    headers: { authorization: `Bearer ${founderToken}` },
+  });
+  assert.equal(ownerDelete.statusCode, 200);
+  assert.equal(ownerDelete.json().deleted, true);
+  createdLeadId = '';
 
   await app.close();
 });
@@ -212,10 +254,35 @@ test('founder can manage users, projects, tasks, daily updates, and client visib
     method: 'PATCH',
     url: `/api/projects/${createdProjectId}`,
     headers: { authorization: `Bearer ${founderToken}` },
-    payload: { status: 'prototype', currentWeek: 'Week 02' },
+    payload: { name: 'QA Test Build v2', status: 'prototype', currentWeek: 'Week 02' },
   });
   assert.equal(projPatch.statusCode, 200);
   assert.equal(projPatch.json().project.status, 'prototype');
+  assert.equal(projPatch.json().project.name, 'QA Test Build v2');
+
+  // Non-lead founder cannot edit, update, or delete someone else's build
+  const arjunRes = await app.inject({
+    method: 'POST',
+    url: '/api/auth/session',
+    payload: { email: 'arjun@gladstudio.net' },
+  });
+  assert.equal(arjunRes.statusCode, 200);
+  const arjunToken = arjunRes.json().token as string;
+
+  const nonLeadPatch = await app.inject({
+    method: 'PATCH',
+    url: `/api/projects/${createdProjectId}`,
+    headers: { authorization: `Bearer ${arjunToken}` },
+    payload: { status: 'staging' },
+  });
+  assert.equal(nonLeadPatch.statusCode, 403);
+
+  const nonLeadDelete = await app.inject({
+    method: 'DELETE',
+    url: `/api/projects/${createdProjectId}`,
+    headers: { authorization: `Bearer ${arjunToken}` },
+  });
+  assert.equal(nonLeadDelete.statusCode, 403);
 
   // Tasks CRUD + client scoping
   const taskCreate = await app.inject({
@@ -274,14 +341,7 @@ test('founder can manage users, projects, tasks, daily updates, and client visib
   assert.equal(dailyEdit.statusCode, 200);
   assert.equal(dailyEdit.json().update.today_plan, 'Shipping task & update editing.');
 
-  // Another founder cannot edit or delete someone else's created task or update
-  const arjunRes = await app.inject({
-    method: 'POST',
-    url: '/api/auth/session',
-    payload: { email: 'arjun@gladstudio.net' },
-  });
-  const arjunToken = arjunRes.json().token;
-
+  // Reuse non-lead Arjun token to verify task & update creator isolation too
   const otherTaskEdit = await app.inject({
     method: 'PATCH',
     url: `/api/tasks/${createdTaskId}`,
@@ -351,6 +411,18 @@ test('founder can manage users, projects, tasks, daily updates, and client visib
     },
   });
   assert.equal(invalidSendRes.statusCode, 400);
+
+  // Build lead (Somesh) can delete their own build
+  const leadDeleteBuild = await app.inject({
+    method: 'DELETE',
+    url: `/api/projects/${createdProjectId}`,
+    headers: { authorization: `Bearer ${founderToken}` },
+  });
+  assert.equal(leadDeleteBuild.statusCode, 200);
+  assert.equal(leadDeleteBuild.json().deleted, true);
+  createdProjectId = '';
+  createdTaskId = '';
+  createdDailyId = '';
 
   await app.close();
 });

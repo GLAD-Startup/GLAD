@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -24,11 +24,12 @@ import {
   BrandHeader,
   CardDetailsButton,
   DetailRow,
+  ModalSheetScrollView,
   ScalePressable,
   StatusPill,
   useCollapsingHeader,
-  useKeyboardShift,
 } from '@/components/GladUi';
+import { TappingHandLoader } from '@/components/TappingHandLoader';
 import {
   GladColors,
   GladFonts,
@@ -48,6 +49,20 @@ const STATUS_FILTERS: ('all' | ProjectSummary['status'])[] = [
   'launched',
 ];
 
+const BUILD_STATUSES: ProjectSummary['status'][] = [
+  'scoping',
+  'prototype',
+  'staging',
+  'launched',
+];
+
+const PARTNERS = [
+  'Arjun Singh Rajput',
+  'Jatin Khetan',
+  'Parth Garg',
+  'Somesh Rajput',
+];
+
 const STAGE_VISUALS: Record<
   'all' | ProjectSummary['status'],
   { label: string; bg: string; image: ImageSourcePropType }
@@ -55,12 +70,12 @@ const STAGE_VISUALS: Record<
   all: {
     label: 'All Builds',
     bg: '#EAF3FC',
-    image: require('../../../assets/images/cards/leads-radar.jpg') as ImageSourcePropType,
+    image: require('../../../assets/images/cards/stage-all.jpg') as ImageSourcePropType,
   },
   scoping: {
     label: 'Scoping',
     bg: '#EAF6EC',
-    image: require('../../../assets/images/cards/tasks-card.jpg') as ImageSourcePropType,
+    image: require('../../../assets/images/cards/stage-scoping.jpg') as ImageSourcePropType,
   },
   prototype: {
     label: 'Prototype',
@@ -90,20 +105,68 @@ export default function ProjectsScreen() {
   const [selectedProject, setSelectedProject] = useState<ProjectSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const { scrollY, scrollHandler, headerHeight, setHeaderHeight } = useCollapsingHeader();
+  const { scrollY, scrollRef, scrollHandler, headerHeight, setHeaderHeight } = useCollapsingHeader();
 
   const [composerOpen, setComposerOpen] = useState(false);
+  const [editingProject, setEditingProject] = useState<ProjectSummary | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [name, setName] = useState('');
   const [clientOrg, setClientOrg] = useState('');
   const [clientEmail, setClientEmail] = useState('');
   const [tier, setTier] = useState<ProjectSummary['tier']>('Dedicated Build');
+  const [buildStatus, setBuildStatus] = useState<ProjectSummary['status']>('scoping');
+  const [currentWeek, setCurrentWeek] = useState('Week 01');
+  const [leadPartnerName, setLeadPartnerName] = useState(PARTNERS[0]);
+  const [stagingUrl, setStagingUrl] = useState('');
+  const [repoUrl, setRepoUrl] = useState('');
   const [summary, setSummary] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const formRef = useRef<React.ComponentRef<typeof View> | null>(null);
-  const { animatedShiftStyle, registerFocusedView } = useKeyboardShift(18);
+  const isOwnBuild = useCallback(
+    (project: ProjectSummary) => {
+      const lead = (project.lead_partner_name ?? '').trim().toLowerCase();
+      if (!lead) return true;
+      return lead === (user?.name ?? '').trim().toLowerCase();
+    },
+    [user?.name]
+  );
 
-  const handleCreateProject = async () => {
+  const openCreateProjectSheet = () => {
+    setEditingProject(null);
+    setConfirmDelete(false);
+    setName('');
+    setClientOrg('');
+    setClientEmail('');
+    setTier('Dedicated Build');
+    setBuildStatus('scoping');
+    setCurrentWeek('Week 01');
+    setLeadPartnerName(user?.name || PARTNERS[0]);
+    setStagingUrl('');
+    setRepoUrl('');
+    setSummary('');
+    setComposerOpen(true);
+  };
+
+  const openEditProjectSheet = (project: ProjectSummary) => {
+    if (!isOwnBuild(project)) return;
+    setSelectedProject(null);
+    setConfirmDelete(false);
+    setEditingProject(project);
+    setName(project.name);
+    setClientOrg(project.client_org);
+    setClientEmail(project.client_email);
+    setTier(project.tier);
+    setBuildStatus(project.status);
+    setCurrentWeek(project.current_week || 'Week 01');
+    setLeadPartnerName(project.lead_partner_name || user?.name || PARTNERS[0]);
+    setStagingUrl(project.staging_url ?? '');
+    setRepoUrl(project.repo_url ?? '');
+    setSummary(project.summary ?? '');
+    setComposerOpen(true);
+  };
+
+  const handleSaveProject = async () => {
     if (!token || !isFounder) return;
     if (name.trim().length < 2 || clientOrg.trim().length < 2 || !clientEmail.includes('@')) {
       toast.error('Missing fields', 'Enter project name, client org, and a valid email.');
@@ -111,27 +174,103 @@ export default function ProjectsScreen() {
     }
     setSaving(true);
     try {
-      const res = await gladApi.createProject(
-        {
-          name: name.trim(),
-          clientOrg: clientOrg.trim(),
-          clientEmail: clientEmail.trim().toLowerCase(),
-          tier,
-          summary: summary.trim(),
-        },
-        token
-      );
-      setProjects((prev) => [{ ...res.project, approved_gates: 0, total_gates: 4, open_feedback: 0 }, ...prev]);
-      setName('');
-      setClientOrg('');
-      setClientEmail('');
-      setSummary('');
-      setComposerOpen(false);
-      toast.success(`Created ${res.project.name}`);
+      if (editingProject) {
+        const res = await gladApi.updateProject(
+          editingProject.id,
+          {
+            name: name.trim(),
+            clientOrg: clientOrg.trim(),
+            clientEmail: clientEmail.trim().toLowerCase(),
+            tier,
+            status: buildStatus,
+            currentWeek: currentWeek.trim() || 'Week 01',
+            leadPartnerName,
+            stagingUrl: stagingUrl.trim() || null,
+            repoUrl: repoUrl.trim() || null,
+            summary: summary.trim(),
+          },
+          token
+        );
+        setProjects((prev) =>
+          prev.map((p) =>
+            p.id === editingProject.id ? { ...p, ...res.project } : p
+          )
+        );
+        setEditingProject(null);
+        setComposerOpen(false);
+        toast.success(`Updated ${res.project.name}`);
+      } else {
+        const res = await gladApi.createProject(
+          {
+            name: name.trim(),
+            clientOrg: clientOrg.trim(),
+            clientEmail: clientEmail.trim().toLowerCase(),
+            tier,
+            status: buildStatus,
+            currentWeek: currentWeek.trim() || 'Week 01',
+            leadPartnerName,
+            stagingUrl: stagingUrl.trim() || undefined,
+            repoUrl: repoUrl.trim() || undefined,
+            summary: summary.trim(),
+          },
+          token
+        );
+        setProjects((prev) => [
+          { ...res.project, approved_gates: 0, total_gates: 4, open_feedback: 0 },
+          ...prev,
+        ]);
+        setComposerOpen(false);
+        toast.success(`Created ${res.project.name}`);
+      }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to create project');
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : editingProject
+          ? 'Unable to update build'
+          : 'Unable to create project'
+      );
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleUpdateBuildStage = async (
+    project: ProjectSummary,
+    nextStatus: ProjectSummary['status']
+  ) => {
+    if (!token || !isOwnBuild(project) || project.status === nextStatus) return;
+    try {
+      const res = await gladApi.updateProject(
+        project.id,
+        { status: nextStatus },
+        token
+      );
+      setProjects((prev) =>
+        prev.map((p) => (p.id === project.id ? { ...p, ...res.project } : p))
+      );
+      setSelectedProject((curr) =>
+        curr?.id === project.id ? { ...curr, ...res.project } : curr
+      );
+      toast.success(`Build moved to ${nextStatus}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to update build');
+    }
+  };
+
+  const handleDeleteProject = async (project: ProjectSummary) => {
+    if (!token || !isOwnBuild(project)) return;
+    setDeleting(true);
+    try {
+      await gladApi.deleteProject(project.id, token);
+      setProjects((prev) => prev.filter((p) => p.id !== project.id));
+      setSelectedProject(null);
+      setConfirmDelete(false);
+      toast.success('Build deleted');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to delete build');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -188,12 +327,13 @@ export default function ProjectsScreen() {
           subtitle="Weekly milestone gates, live staging previews & QA status."
           rightAction={{
             icon: 'add',
-            onPress: () => setComposerOpen(true),
+            onPress: openCreateProjectSheet,
             variant: 'primary',
             accessibilityLabel: 'Create project',
           }}
         />
         <Animated.ScrollView
+          ref={scrollRef}
           onScroll={scrollHandler}
           scrollEventThrottle={16}
           contentContainerStyle={[
@@ -266,7 +406,7 @@ export default function ProjectsScreen() {
 
         {loading && projects.length === 0 ? (
           <View style={styles.loadingWrap}>
-            <ActivityIndicator size="large" color={GladColors.primary} />
+            <TappingHandLoader />
           </View>
         ) : visibleProjects.length === 0 ? (
           <AnimatedSection style={styles.emptyBox}>
@@ -322,7 +462,12 @@ export default function ProjectsScreen() {
                     <Text style={styles.partnerText}>
                       Lead: {project.lead_partner_name.split(' ')[0]}
                     </Text>
-                    <CardDetailsButton onPress={() => setSelectedProject(project)} />
+                    <CardDetailsButton
+                      onPress={() => {
+                        setConfirmDelete(false);
+                        setSelectedProject(project);
+                      }}
+                    />
                   </View>
                 </ScalePressable>
               </AnimatedSection>
@@ -334,94 +479,194 @@ export default function ProjectsScreen() {
 
       <BottomSheetModal
         visible={composerOpen}
-        onClose={() => setComposerOpen(false)}
+        onClose={() => {
+          setComposerOpen(false);
+          setEditingProject(null);
+        }}
         paddingBottom={Math.max(insets.bottom, 24) + 12}
-        shiftStyle={animatedShiftStyle}
       >
         <View style={styles.topRow}>
-              <Text style={styles.sheetTitle}>New Project</Text>
-              <Pressable onPress={() => setComposerOpen(false)} style={styles.closeBtn}>
-                <Ionicons name="close" size={20} color={GladColors.fg} />
-              </Pressable>
+          <Text style={styles.sheetTitle}>
+            {editingProject ? 'Edit Build' : 'New Build'}
+          </Text>
+          <Pressable
+            onPress={() => {
+              setComposerOpen(false);
+              setEditingProject(null);
+            }}
+            style={styles.closeBtn}
+          >
+            <Ionicons name="close" size={20} color={GladColors.fg} />
+          </Pressable>
+        </View>
+        <ModalSheetScrollView contentContainerStyle={styles.sheetBody}>
+          <View style={styles.sheetBody}>
+            <Text style={styles.fieldLabel}>Build Name</Text>
+            <TextInput
+              value={name}
+              onChangeText={setName}
+              placeholder="Project name"
+              placeholderTextColor={GladColors.fgDim}
+              style={styles.input}
+            />
+
+            <Text style={styles.fieldLabel}>Client Organization</Text>
+            <TextInput
+              value={clientOrg}
+              onChangeText={setClientOrg}
+              placeholder="Client organization"
+              placeholderTextColor={GladColors.fgDim}
+              style={styles.input}
+            />
+
+            <Text style={styles.fieldLabel}>Client Stakeholder Email</Text>
+            <TextInput
+              value={clientEmail}
+              onChangeText={setClientEmail}
+              placeholder="Client stakeholder email"
+              placeholderTextColor={GladColors.fgDim}
+              autoCapitalize="none"
+              keyboardType="email-address"
+              style={styles.input}
+            />
+
+            <Text style={styles.fieldLabel}>Engagement Tier</Text>
+            <View style={styles.tierWrap}>
+              {(['MVP Sprint', 'Dedicated Build', 'Full Lifecycle'] as const).map((t) => (
+                <Pressable
+                  key={t}
+                  onPress={() => setTier(t)}
+                  style={[styles.tierChip, tier === t && styles.tierChipActive]}
+                >
+                  <Text
+                    style={[styles.tierChipText, tier === t && styles.tierChipTextActive]}
+                  >
+                    {t}
+                  </Text>
+                </Pressable>
+              ))}
             </View>
-            <ScrollView
-              bounces={false}
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={styles.sheetBody}
-            >
-              <View ref={formRef} collapsable={false} style={styles.sheetBody}>
-                <TextInput
-                  value={name}
-                  onFocus={() => registerFocusedView(formRef.current)}
-                  onChangeText={setName}
-                  placeholder="Project name"
-                  placeholderTextColor={GladColors.fgDim}
-                  style={styles.input}
-                />
-                <TextInput
-                  value={clientOrg}
-                  onFocus={() => registerFocusedView(formRef.current)}
-                  onChangeText={setClientOrg}
-                  placeholder="Client organization"
-                  placeholderTextColor={GladColors.fgDim}
-                  style={styles.input}
-                />
-                <TextInput
-                  value={clientEmail}
-                  onFocus={() => registerFocusedView(formRef.current)}
-                  onChangeText={setClientEmail}
-                  placeholder="Client stakeholder email"
-                  placeholderTextColor={GladColors.fgDim}
-                  autoCapitalize="none"
-                  keyboardType="email-address"
-                  style={styles.input}
-                />
+
+            {editingProject ? (
+              <>
+                <Text style={styles.fieldLabel}>Stage</Text>
                 <View style={styles.tierWrap}>
-                  {(['MVP Sprint', 'Dedicated Build', 'Full Lifecycle'] as const).map((t) => (
+                  {BUILD_STATUSES.map((st) => (
                     <Pressable
-                      key={t}
-                      onPress={() => setTier(t)}
-                      style={[styles.tierChip, tier === t && styles.tierChipActive]}
+                      key={st}
+                      onPress={() => setBuildStatus(st)}
+                      style={[
+                        styles.tierChip,
+                        buildStatus === st && styles.tierChipActive,
+                      ]}
                     >
                       <Text
-                        style={[styles.tierChipText, tier === t && styles.tierChipTextActive]}
+                        style={[
+                          styles.tierChipText,
+                          buildStatus === st && styles.tierChipTextActive,
+                          { textTransform: 'capitalize' },
+                        ]}
                       >
-                        {t}
+                        {st}
                       </Text>
                     </Pressable>
                   ))}
                 </View>
-                <TextInput
-                  value={summary}
-                  onFocus={() => registerFocusedView(formRef.current)}
-                  onChangeText={setSummary}
-                  placeholder="Project scope summary..."
-                  placeholderTextColor={GladColors.fgDim}
-                  multiline
-                  style={[styles.input, styles.textArea]}
-                />
-                <ScalePressable
-                  onPress={() => {
-                    Keyboard.dismiss();
-                    void handleCreateProject();
-                  }}
-                  disabled={saving}
-                  style={styles.saveBtn}
+              </>
+            ) : null}
+
+            <Text style={styles.fieldLabel}>Phase / Week</Text>
+            <TextInput
+              value={currentWeek}
+              onChangeText={setCurrentWeek}
+              placeholder="e.g. Week 01"
+              placeholderTextColor={GladColors.fgDim}
+              style={styles.input}
+            />
+
+            <Text style={styles.fieldLabel}>Build Lead</Text>
+            <View style={styles.tierWrap}>
+              {PARTNERS.map((partner) => (
+                <Pressable
+                  key={partner}
+                  onPress={() => setLeadPartnerName(partner)}
+                  style={[
+                    styles.tierChip,
+                    leadPartnerName === partner && styles.tierChipActive,
+                  ]}
                 >
-                  {saving ? (
-                    <ActivityIndicator size="small" color="#FFFFFF" />
-                  ) : (
-                    <Text style={styles.saveBtnText}>Create Build</Text>
-                  )}
-                </ScalePressable>
-              </View>
-            </ScrollView>
+                  <Text
+                    style={[
+                      styles.tierChipText,
+                      leadPartnerName === partner && styles.tierChipTextActive,
+                    ]}
+                  >
+                    {partner.split(' ')[0]}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+
+            <Text style={styles.fieldLabel}>Staging URL (optional)</Text>
+            <TextInput
+              value={stagingUrl}
+              onChangeText={setStagingUrl}
+              placeholder="https://staging.example.com"
+              placeholderTextColor={GladColors.fgDim}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              style={styles.input}
+            />
+
+            <Text style={styles.fieldLabel}>Repository URL (optional)</Text>
+            <TextInput
+              value={repoUrl}
+              onChangeText={setRepoUrl}
+              placeholder="https://github.com/GLAD-Startup/..."
+              placeholderTextColor={GladColors.fgDim}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              style={styles.input}
+            />
+
+            <Text style={styles.fieldLabel}>Scope Summary</Text>
+            <TextInput
+              value={summary}
+              onChangeText={setSummary}
+              placeholder="Project scope summary..."
+              placeholderTextColor={GladColors.fgDim}
+              multiline
+              style={[styles.input, styles.textArea]}
+            />
+
+            <ScalePressable
+              onPress={() => {
+                Keyboard.dismiss();
+                void handleSaveProject();
+              }}
+              disabled={saving}
+              style={styles.saveBtn}
+            >
+              {saving ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <Text style={styles.saveBtnText}>
+                  {editingProject ? 'Save Changes' : 'Create Build'}
+                </Text>
+              )}
+            </ScalePressable>
+          </View>
+        </ModalSheetScrollView>
       </BottomSheetModal>
 
       <BottomSheetModal
         visible={selectedProject !== null}
-        onClose={() => setSelectedProject(null)}
+        onClose={() => {
+          setSelectedProject(null);
+          setConfirmDelete(false);
+        }}
         paddingBottom={Math.max(insets.bottom, 24) + 12}
       >
         {selectedProject ? (
@@ -501,6 +746,7 @@ export default function ProjectsScreen() {
                 onPress={() => {
                   const targetId = selectedProject.id;
                   setSelectedProject(null);
+                  setConfirmDelete(false);
                   router.push({
                     pathname: '/project/[id]',
                     params: { id: targetId },
@@ -510,6 +756,102 @@ export default function ProjectsScreen() {
               >
                 <Text style={styles.saveBtnText}>Open Delivery Room</Text>
               </ScalePressable>
+
+              {isOwnBuild(selectedProject) ? (
+                <>
+                  <Text style={styles.fieldLabel}>Update Stage</Text>
+                  <View style={styles.tierWrap}>
+                    {BUILD_STATUSES.map((st) => {
+                      const active = selectedProject.status === st;
+                      return (
+                        <ScalePressable
+                          key={st}
+                          disabled={active}
+                          onPress={() => void handleUpdateBuildStage(selectedProject, st)}
+                          style={[
+                            styles.tierChip,
+                            active && styles.stageActiveChip,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.tierChipText,
+                              active && styles.tierChipTextActive,
+                              { textTransform: 'capitalize' },
+                            ]}
+                          >
+                            {st}
+                          </Text>
+                        </ScalePressable>
+                      );
+                    })}
+                  </View>
+
+                  <View style={styles.ownerActionsWrap}>
+                    {confirmDelete ? (
+                      <View style={styles.confirmDeleteRow}>
+                        <ScalePressable
+                          onPress={() => setConfirmDelete(false)}
+                          disabled={deleting}
+                          style={styles.cancelDeleteBtn}
+                        >
+                          <Text style={styles.cancelDeleteText}>Cancel</Text>
+                        </ScalePressable>
+                        <ScalePressable
+                          onPress={() => void handleDeleteProject(selectedProject)}
+                          disabled={deleting}
+                          style={styles.confirmDeleteBtn}
+                        >
+                          {deleting ? (
+                            <ActivityIndicator size="small" color="#FFFFFF" />
+                          ) : (
+                            <>
+                              <Ionicons name="trash-outline" size={15} color="#FFFFFF" />
+                              <Text style={styles.confirmDeleteText}>Confirm Delete</Text>
+                            </>
+                          )}
+                        </ScalePressable>
+                      </View>
+                    ) : (
+                      <View style={styles.ownerButtonsRow}>
+                        <ScalePressable
+                          onPress={() => openEditProjectSheet(selectedProject)}
+                          style={styles.editBtn}
+                        >
+                          <Ionicons
+                            name="create-outline"
+                            size={15}
+                            color={GladColors.primary}
+                          />
+                          <Text style={styles.editBtnText}>Edit Build</Text>
+                        </ScalePressable>
+                        <ScalePressable
+                          onPress={() => setConfirmDelete(true)}
+                          style={styles.deleteBtn}
+                        >
+                          <Ionicons
+                            name="trash-outline"
+                            size={15}
+                            color={GladColors.danger}
+                          />
+                          <Text style={styles.deleteBtnText}>Delete</Text>
+                        </ScalePressable>
+                      </View>
+                    )}
+                  </View>
+                </>
+              ) : (
+                <View style={styles.readOnlyNote}>
+                  <Ionicons
+                    name="lock-closed-outline"
+                    size={14}
+                    color={GladColors.fgMuted}
+                  />
+                  <Text style={styles.readOnlyText}>
+                    Led by {selectedProject.lead_partner_name} · Read-only
+                  </Text>
+                </View>
+              )}
             </ScrollView>
           </>
         ) : null}
@@ -523,7 +865,7 @@ const styles = StyleSheet.create({
   body: { flex: 1 },
   container: {
     paddingHorizontal: GladSpacing.lg,
-    paddingBottom: 120,
+    paddingBottom: 144,
     gap: 14,
   },
   filterScroll: { flexGrow: 0, flexShrink: 0 },
@@ -544,10 +886,10 @@ const styles = StyleSheet.create({
   },
   stageCardImg: {
     position: 'absolute',
-    right: -10,
-    bottom: -10,
-    width: '92%',
-    height: '82%',
+    right: -16,
+    bottom: -14,
+    width: '132%',
+    height: '112%',
     zIndex: 1,
   },
   stageCardTop: {
@@ -697,7 +1039,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sheetBody: { gap: 10, paddingBottom: 8 },
+  sheetBody: { gap: 10, paddingBottom: 18 },
   input: {
     backgroundColor: GladColors.surface,
     borderRadius: GladRadii.md,
@@ -762,5 +1104,96 @@ const styles = StyleSheet.create({
     fontFamily: GladFonts.semibold,
     fontSize: 12.5,
     color: GladColors.primary,
+  },
+  fieldLabel: {
+    fontFamily: GladFonts.semibold,
+    fontSize: 12.5,
+    color: GladColors.fg,
+    marginTop: 2,
+  },
+  stageActiveChip: { backgroundColor: GladColors.dark },
+  ownerActionsWrap: {
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: GladColors.line,
+  },
+  ownerButtonsRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  editBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: GladColors.primarySoft,
+    borderRadius: GladRadii.pill,
+    paddingVertical: 11,
+  },
+  editBtnText: {
+    fontFamily: GladFonts.bold,
+    fontSize: 13.5,
+    color: GladColors.primary,
+  },
+  deleteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: GladColors.dangerSoft,
+    borderRadius: GladRadii.pill,
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+  },
+  deleteBtnText: {
+    fontFamily: GladFonts.bold,
+    fontSize: 13.5,
+    color: GladColors.danger,
+  },
+  confirmDeleteRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  cancelDeleteBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: GladColors.surface2,
+    borderRadius: GladRadii.pill,
+    paddingVertical: 11,
+  },
+  cancelDeleteText: {
+    fontFamily: GladFonts.semibold,
+    fontSize: 13.5,
+    color: GladColors.fg,
+  },
+  confirmDeleteBtn: {
+    flex: 1.4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: GladColors.danger,
+    borderRadius: GladRadii.pill,
+    paddingVertical: 11,
+  },
+  confirmDeleteText: {
+    fontFamily: GladFonts.bold,
+    fontSize: 13.5,
+    color: '#FFFFFF',
+  },
+  readOnlyNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: GladColors.line,
+  },
+  readOnlyText: {
+    fontFamily: GladFonts.medium,
+    fontSize: 12.5,
+    color: GladColors.fgMuted,
   },
 });

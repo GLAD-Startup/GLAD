@@ -25,6 +25,7 @@ import {
   StatusPill,
   useCollapsingHeader,
 } from '@/components/GladUi';
+import { TappingHandLoader } from '@/components/TappingHandLoader';
 import {
   GladColors,
   GladFonts,
@@ -67,7 +68,7 @@ export default function GithubOrgScreen() {
   const toast = useToast();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { scrollY, scrollHandler, headerHeight, setHeaderHeight } = useCollapsingHeader();
+  const { scrollY, scrollRef, scrollHandler, headerHeight, setHeaderHeight } = useCollapsingHeader();
 
   const [org, setOrg] = useState('GLAD-Startup');
   const [hasToken, setHasToken] = useState(false);
@@ -249,11 +250,15 @@ export default function GithubOrgScreen() {
           }}
         />
         <Animated.ScrollView
+          ref={scrollRef}
           onScroll={scrollHandler}
           scrollEventThrottle={16}
           contentContainerStyle={[
             styles.container,
-            { paddingTop: headerHeight + 10 },
+            {
+              paddingTop: headerHeight + 10,
+              paddingBottom: Math.max(insets.bottom, 24) + 72,
+            },
           ]}
           showsVerticalScrollIndicator={false}
           refreshControl={
@@ -278,7 +283,7 @@ export default function GithubOrgScreen() {
 
         {loading && repos.length === 0 ? (
           <View style={styles.loadingWrap}>
-            <ActivityIndicator size="large" color={GladColors.primary} />
+            <TappingHandLoader />
           </View>
         ) : repos.length === 0 ? (
           <View style={styles.emptyCard}>
@@ -408,10 +413,10 @@ export default function GithubOrgScreen() {
             >
               {loadingDetails && !repoDetails ? (
                 <View style={styles.detailLoadingWrap}>
-                  <ActivityIndicator size="small" color={GladColors.primary} />
-                  <Text style={styles.emptySub}>
-                    Fetching live branches, commits, contributors &amp; CI history...
-                  </Text>
+                  <TappingHandLoader
+                    scale={0.72}
+                    label="Fetching live branches, commits, contributors & CI history..."
+                  />
                 </View>
               ) : null}
 
@@ -714,10 +719,10 @@ export default function GithubOrgScreen() {
 
                   {loadingBranchCommits ? (
                     <View style={styles.detailLoadingWrap}>
-                      <ActivityIndicator size="small" color={GladColors.primary} />
-                      <Text style={styles.emptySub}>
-                        Loading commits on {repoDetails.selectedBranch}...
-                      </Text>
+                      <TappingHandLoader
+                        scale={0.72}
+                        label={`Loading commits on ${repoDetails.selectedBranch}...`}
+                      />
                     </View>
                   ) : repoDetails.commits.length === 0 ? (
                     <View style={styles.detailCardBox}>
@@ -1012,7 +1017,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sheetList: { gap: 8, paddingBottom: 10 },
+  sheetList: { gap: 8, paddingBottom: 18 },
   projectRow: {
     backgroundColor: GladColors.surface,
     borderRadius: GladRadii.lg,

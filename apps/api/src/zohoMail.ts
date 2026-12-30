@@ -676,10 +676,13 @@ function messageMatchesMailbox(
 
 export function htmlToReadableText(html: string): string {
   if (!html) return '';
-  return html
+  const stripped = html
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<head[\s\S]*?<\/head>/gi, ' ')
     .replace(/<style[\s\S]*?<\/style>/gi, ' ')
     .replace(/<script[\s\S]*?<\/script>/gi, ' ')
     .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(td|th)>\s*<(td|th)[^>]*>/gi, ': ')
     .replace(/<\/(p|div|li|tr|h[1-6])>/gi, '\n')
     .replace(/<li[^>]*>/gi, '• ')
     .replace(/<[^>]+>/g, '')
@@ -688,7 +691,14 @@ export function htmlToReadableText(html: string): string {
     .replace(/&lt;/gi, '<')
     .replace(/&gt;/gi, '>')
     .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
+    .replace(/&#39;|&#x27;|&apos;/gi, "'");
+
+  return stripped
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+/g, ' ').trim())
+    .filter((line, idx, arr) => line !== '' || (idx > 0 && arr[idx - 1] !== ''))
+    .join('\n')
+    .replace(/^(•\s*\n)+/gm, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }

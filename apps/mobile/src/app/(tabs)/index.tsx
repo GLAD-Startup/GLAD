@@ -1,6 +1,5 @@
 import React, { useCallback, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Image,
   ImageSourcePropType,
   NativeScrollEvent,
@@ -29,6 +28,8 @@ import {
   StatusPill,
   useCollapsingHeader,
 } from '@/components/GladUi';
+import { TappingHandLoader } from '@/components/TappingHandLoader';
+import { CompanyLogo } from '@/components/CompanyLogo';
 import {
   GladColors,
   GladFonts,
@@ -75,6 +76,26 @@ function taskStatusTone(s: TaskItem['status']) {
   return 'neutral' as const;
 }
 
+const THIRD_CARD_FADE_ALPHAS = [
+  0, 0.04, 0.09, 0.15, 0.22, 0.3, 0.39, 0.49, 0.6, 0.71, 0.81, 0.9, 0.97, 1,
+];
+
+function ThirdCardFadeOverlay() {
+  return (
+    <View pointerEvents="none" style={styles.thirdCardFadeOverlay}>
+      {THIRD_CARD_FADE_ALPHAS.map((alpha, i) => (
+        <View
+          key={i}
+          style={{
+            flex: 1,
+            backgroundColor: `rgba(244, 246, 251, ${alpha})`,
+          }}
+        />
+      ))}
+    </View>
+  );
+}
+
 function DailyTasksStackSection({
   updates,
   tasks,
@@ -110,12 +131,34 @@ function DailyTasksStackSection({
   const pagerRef = useRef<React.ComponentRef<typeof Animated.ScrollView> | null>(null);
   const pagerWidthSv = useSharedValue(pagerWidth);
   const dotProgress = useSharedValue(0);
+  const p0HeightSv = useSharedValue(0);
+  const p1HeightSv = useSharedValue(0);
 
-  const reportPageHeight = useCallback((page: 'p0' | 'p1', rawHeight: number) => {
-    const h = Math.ceil(rawHeight);
-    if (h <= 0) return;
-    setPageHeights((prev) => (prev[page] === h ? prev : { ...prev, [page]: h }));
-  }, []);
+  const reportPageHeight = useCallback(
+    (page: 'p0' | 'p1', rawHeight: number) => {
+      const h = Math.ceil(rawHeight);
+      if (h <= 0) return;
+      if (page === 'p0') {
+        p0HeightSv.set(h);
+      } else {
+        p1HeightSv.set(h);
+      }
+      setPageHeights((prev) => (prev[page] === h ? prev : { ...prev, [page]: h }));
+    },
+    [p0HeightSv, p1HeightSv]
+  );
+
+  const pagerContainerStyle = useAnimatedStyle(() => {
+    const h0 = p0HeightSv.get();
+    const h1 = p1HeightSv.get();
+    if (h0 <= 0 && h1 <= 0) return {};
+    const fallback = Math.max(h0, h1);
+    const from = h0 > 0 ? h0 : fallback;
+    const to = h1 > 0 ? h1 : fallback;
+    return {
+      height: interpolate(dotProgress.get(), [0, 1], [from, to], Extrapolation.CLAMP),
+    };
+  });
 
   const onPagerScroll = useAnimatedScrollHandler({
     onScroll: (event) => {
@@ -165,8 +208,8 @@ function DailyTasksStackSection({
         </ScalePressable>
       </View>
 
-      <View
-        style={styles.pagerBleedWrap}
+      <Animated.View
+        style={[styles.pagerBleedWrap, pagerContainerStyle]}
         collapsable={false}
         onLayout={(e) => {
           const w = Math.round(e.nativeEvent.layout.width);
@@ -203,28 +246,43 @@ function DailyTasksStackSection({
                 </View>
               </ScalePressable>
             ) : (
-              updates.slice(0, 2).map((d) => (
-                <ScalePressable key={d.id} onPress={onOpenUpdates} style={styles.card}>
-                  <View style={styles.cardTop}>
-                    <Text style={styles.cardTitle} numberOfLines={1}>
-                      {d.author_name}
+              updates.slice(0, 3).map((d, idx) => {
+                const isThird = idx === 2;
+                const cardEl = (
+                  <ScalePressable
+                    key={isThird ? undefined : d.id}
+                    onPress={onOpenUpdates}
+                    style={styles.card}
+                  >
+                    <View style={styles.cardTop}>
+                      <Text style={[styles.cardTitle, styles.cardTopTitle]} numberOfLines={1}>
+                        {d.author_name}
+                      </Text>
+                      <StatusPill
+                        label={d.mood.replace('_', ' ')}
+                        tone={
+                          d.mood === 'shipping'
+                            ? 'success'
+                            : d.mood === 'blocked'
+                            ? 'danger'
+                            : 'primary'
+                        }
+                      />
+                    </View>
+                    <Text style={styles.cardBody} numberOfLines={2}>
+                      {d.today_plan}
                     </Text>
-                    <StatusPill
-                      label={d.mood.replace('_', ' ')}
-                      tone={
-                        d.mood === 'shipping'
-                          ? 'success'
-                          : d.mood === 'blocked'
-                          ? 'danger'
-                          : 'primary'
-                      }
-                    />
+                  </ScalePressable>
+                );
+                return isThird ? (
+                  <View key={d.id} style={styles.thirdFadeWrap}>
+                    {cardEl}
+                    <ThirdCardFadeOverlay />
                   </View>
-                  <Text style={styles.cardBody} numberOfLines={2}>
-                    {d.today_plan}
-                  </Text>
-                </ScalePressable>
-              ))
+                ) : (
+                  cardEl
+                );
+              })
             )}
           </View>
 
@@ -241,36 +299,51 @@ function DailyTasksStackSection({
                 </View>
               </ScalePressable>
             ) : (
-              tasks.slice(0, 2).map((t) => (
-                <ScalePressable key={t.id} onPress={onOpenTasks} style={styles.card}>
-                  <View style={styles.cardTop}>
-                    <StatusPill label={t.priority} tone={taskPriorityTone(t.priority)} />
-                    <ScalePressable
-                      onPress={
-                        onCycleTask && (!canEditTask || canEditTask(t))
-                          ? () => onCycleTask(t)
-                          : undefined
-                      }
-                      disabled={!onCycleTask || (canEditTask ? !canEditTask(t) : false)}
-                    >
-                      <StatusPill
-                        label={t.status.replace('_', ' ')}
-                        tone={taskStatusTone(t.status)}
-                      />
-                    </ScalePressable>
+              tasks.slice(0, 3).map((t, idx) => {
+                const isThird = idx === 2;
+                const cardEl = (
+                  <ScalePressable
+                    key={isThird ? undefined : t.id}
+                    onPress={onOpenTasks}
+                    style={styles.card}
+                  >
+                    <View style={styles.cardTop}>
+                      <StatusPill label={t.priority} tone={taskPriorityTone(t.priority)} />
+                      <ScalePressable
+                        onPress={
+                          onCycleTask && (!canEditTask || canEditTask(t))
+                            ? () => onCycleTask(t)
+                            : undefined
+                        }
+                        disabled={!onCycleTask || (canEditTask ? !canEditTask(t) : false)}
+                      >
+                        <StatusPill
+                          label={t.status.replace('_', ' ')}
+                          tone={taskStatusTone(t.status)}
+                        />
+                      </ScalePressable>
+                    </View>
+                    <Text style={styles.cardTitle} numberOfLines={2}>
+                      {t.title}
+                    </Text>
+                    <Text style={styles.cardMeta} numberOfLines={1}>
+                      {t.assignee_name} · {t.project_name ?? 'Studio Internal'}
+                    </Text>
+                  </ScalePressable>
+                );
+                return isThird ? (
+                  <View key={t.id} style={styles.thirdFadeWrap}>
+                    {cardEl}
+                    <ThirdCardFadeOverlay />
                   </View>
-                  <Text style={styles.cardTitle} numberOfLines={2}>
-                    {t.title}
-                  </Text>
-                  <Text style={styles.cardMeta} numberOfLines={1}>
-                    {t.assignee_name} · {t.project_name ?? 'Studio Internal'}
-                  </Text>
-                </ScalePressable>
-              ))
+                ) : (
+                  cardEl
+                );
+              })
             )}
           </View>
         </Animated.ScrollView>
-      </View>
+      </Animated.View>
 
       <View style={styles.pagerDotsRow}>
         <Pressable
@@ -309,7 +382,7 @@ export default function CockpitScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { scrollY, scrollHandler, headerHeight, setHeaderHeight } = useCollapsingHeader();
+  const { scrollY, scrollRef, scrollHandler, headerHeight, setHeaderHeight } = useCollapsingHeader();
 
   const load = useCallback(
     async (isRefresh = false) => {
@@ -393,6 +466,7 @@ export default function CockpitScreen() {
           }}
         />
         <Animated.ScrollView
+          ref={scrollRef}
           onScroll={scrollHandler}
           scrollEventThrottle={16}
           contentContainerStyle={[
@@ -422,8 +496,7 @@ export default function CockpitScreen() {
 
         {loading && !data ? (
           <View style={styles.loadingWrap}>
-            <ActivityIndicator size="large" color={GladColors.primary} />
-            <Text style={styles.loadingText}>Syncing workspace…</Text>
+            <TappingHandLoader label="Syncing workspace…" />
           </View>
         ) : data?.role === 'founder' ? (
           <>
@@ -509,29 +582,8 @@ export default function CockpitScreen() {
             {/* Illustrated Operations Hub Bento */}
             <AnimatedSection delay={85} style={styles.hubBentoSection}>
               <View style={styles.hubBentoTopRow}>
-                {/* Left Tall Card: Tasks */}
-                <ScalePressable
-                  onPress={() => router.push('/tasks')}
-                  style={[styles.artCardTall, { backgroundColor: '#EAF6EC' }]}
-                >
-                  <Image
-                    source={CARD_ART.tasks}
-                    resizeMode="contain"
-                    style={styles.artImgTall}
-                  />
-                  <View style={styles.artCardHeader}>
-                    <Text style={styles.artCardTitleLg}>Tasks</Text>
-                    <View style={styles.artCountPill}>
-                      <Text style={styles.artCountText}>
-                        {data.metrics.openTasks ?? 0}
-                      </Text>
-                    </View>
-                  </View>
-                  <Text style={styles.artCardSub}>Open sprint items</Text>
-                </ScalePressable>
-
-                {/* Right Stacked Column: Daily Updates + GitHub Repos */}
-                <View style={styles.hubBentoRightCol}>
+                {/* Left Stacked Column: Daily Updates + GitHub Repos */}
+                <View style={styles.hubBentoStackCol}>
                   <ScalePressable
                     onPress={() => router.push('/daily-updates')}
                     style={[styles.artCardCompact, { backgroundColor: '#FAF0F1' }]}
@@ -541,20 +593,20 @@ export default function CockpitScreen() {
                       resizeMode="contain"
                       style={styles.artImgCompact}
                     />
-                    <View style={styles.artCardContent}>
-                      <View style={styles.artCardHeader}>
+                    <View style={styles.artCardCompactInner}>
+                      <View style={styles.artCardContent}>
                         <Text style={styles.artCardTitleSm} numberOfLines={1}>
                           Daily Updates
                         </Text>
-                        <View style={styles.artCountPill}>
-                          <Text style={styles.artCountText}>
-                            {data.metrics.todayStandups ?? 0}
-                          </Text>
-                        </View>
+                        <Text style={styles.artCardSubCompact} numberOfLines={1}>
+                          Standups today
+                        </Text>
                       </View>
-                      <Text style={styles.artCardSubCompact} numberOfLines={1}>
-                        Standups today
-                      </Text>
+                      <View style={styles.artCountPillSelf}>
+                        <Text style={styles.artCountText}>
+                          {data.metrics.todayStandups ?? 0}
+                        </Text>
+                      </View>
                     </View>
                   </ScalePressable>
 
@@ -567,60 +619,95 @@ export default function CockpitScreen() {
                       resizeMode="contain"
                       style={styles.artImgCompact}
                     />
-                    <View style={styles.artCardContent}>
-                      <View style={styles.artCardHeader}>
+                    <View style={styles.artCardCompactInner}>
+                      <View style={styles.artCardContent}>
                         <Text style={styles.artCardTitleSm} numberOfLines={1}>
                           GitHub Repos
                         </Text>
-                        <View style={styles.artCountPill}>
-                          <Text style={styles.artCountText}>
-                            {data.metrics.syncedRepos ?? 0}
-                          </Text>
-                        </View>
+                        <Text style={styles.artCardSubCompact} numberOfLines={1}>
+                          GLAD-Startup
+                        </Text>
                       </View>
-                      <Text style={styles.artCardSubCompact} numberOfLines={1}>
-                        GLAD-Startup
-                      </Text>
+                      <View style={styles.artCountPillSelf}>
+                        <Text style={styles.artCountText}>
+                          {data.metrics.syncedRepos ?? 0}
+                        </Text>
+                      </View>
                     </View>
                   </ScalePressable>
                 </View>
+
+                {/* Right Tall Card: Tasks */}
+                <ScalePressable
+                  onPress={() => router.push('/tasks')}
+                  style={[styles.artCardTall, { backgroundColor: '#EAF6EC' }]}
+                >
+                  <Image
+                    source={CARD_ART.tasks}
+                    resizeMode="contain"
+                    style={styles.artImgTall}
+                  />
+                  <View style={styles.artCardContent}>
+                    <View style={styles.artCardHeader}>
+                      <Text style={styles.artCardTitleLg}>Tasks</Text>
+                      <View style={styles.artCountPill}>
+                        <Text style={styles.artCountText}>
+                          {data.metrics.openTasks ?? 0}
+                        </Text>
+                      </View>
+                    </View>
+                    <Text style={styles.artCardSub}>Open sprint items</Text>
+                  </View>
+                </ScalePressable>
               </View>
 
               {/* Second Row: Studio Mail + Team & Clients */}
               <View style={styles.hubBentoBottomRow}>
                 <ScalePressable
                   onPress={() => router.push('/mail')}
-                  style={[styles.artCardBottomWide, { backgroundColor: '#FCF5E3' }]}
+                  style={[styles.artCardBottomEqual, { backgroundColor: '#FCF5E3' }]}
                 >
                   <Image
                     source={CARD_ART.mail}
                     resizeMode="contain"
                     style={styles.artImgMail}
                   />
-                  <View style={styles.artCardContent}>
-                    <Text style={styles.artCardTitleSm}>Studio Mail</Text>
-                    <Text style={styles.artCardSubCompact} numberOfLines={1}>
-                      hello@ &amp; contact@
-                    </Text>
+                  <View style={styles.artCardBottomInner}>
+                    <View style={styles.artCardContent}>
+                      <Text style={styles.artCardTitleSm} numberOfLines={1}>
+                        Studio Mail
+                      </Text>
+                      <Text style={styles.artCardSubCompact} numberOfLines={1}>
+                        hello@ &amp; contact@
+                      </Text>
+                    </View>
+                    <View style={styles.artTagPillSelf}>
+                      <Text style={styles.artTagText}>Inbox</Text>
+                    </View>
                   </View>
                 </ScalePressable>
 
                 <ScalePressable
                   onPress={() => router.push('/people')}
-                  style={[styles.artCardBottomNarrow, { backgroundColor: '#F0EEFB' }]}
+                  style={[styles.artCardBottomEqual, { backgroundColor: '#F0EEFB' }]}
                 >
                   <Image
                     source={CARD_ART.people}
                     resizeMode="contain"
                     style={styles.artImgPeople}
                   />
-                  <View style={styles.artCardContent}>
-                    <Text style={styles.artCardTitleSm} numberOfLines={1}>
-                      Team &amp; Clients
-                    </Text>
-                    <Text style={styles.artCardSubCompact} numberOfLines={1}>
-                      Founders &amp; orgs
-                    </Text>
+                  <View style={styles.artCardBottomInner}>
+                    <View style={styles.artCardContent}>
+                      <Text style={styles.artCardTitleSm} numberOfLines={1}>
+                        Team &amp; Clients
+                      </Text>
+                      <Text style={styles.artCardSubCompact} numberOfLines={1}>
+                        Founders &amp; orgs
+                      </Text>
+                    </View>
+                    <View style={styles.artTagPillSelf}>
+                      <Text style={styles.artTagText}>Directory</Text>
+                    </View>
                   </View>
                 </ScalePressable>
               </View>
@@ -662,7 +749,13 @@ export default function CockpitScreen() {
                       style={styles.card}
                     >
                       <View style={styles.cardTop}>
-                        <Text style={styles.cardTitle} numberOfLines={1}>
+                        <CompanyLogo
+                          company={lead.company || lead.name}
+                          email={lead.email}
+                          logoUrl={lead.logo_url}
+                          size={36}
+                        />
+                        <Text style={[styles.cardTitle, styles.cardTopTitle]} numberOfLines={1}>
                           {lead.company || lead.name}
                         </Text>
                         <StatusPill label={formatSlaLabel(lead.sla_deadline_at)} tone="warning" />
@@ -699,7 +792,7 @@ export default function CockpitScreen() {
                     style={styles.card}
                   >
                     <View style={styles.cardTop}>
-                      <Text style={styles.cardTitle} numberOfLines={1}>
+                      <Text style={[styles.cardTitle, styles.cardTopTitle]} numberOfLines={1}>
                         {upd.project_name ?? 'Studio Build'}
                       </Text>
                       <StatusPill label={upd.author_name.split(' ')[0]} tone="primary" />
@@ -722,7 +815,7 @@ const styles = StyleSheet.create({
   body: { flex: 1 },
   container: {
     paddingHorizontal: GladSpacing.lg,
-    paddingBottom: 120,
+    paddingBottom: 144,
     gap: 20,
   },
   circleAction: {
@@ -738,11 +831,6 @@ const styles = StyleSheet.create({
     paddingVertical: 56,
     alignItems: 'center',
     gap: 12,
-  },
-  loadingText: {
-    fontFamily: GladFonts.medium,
-    fontSize: 13.5,
-    color: GladColors.fgMuted,
   },
   errorBox: {
     backgroundColor: GladColors.dangerSoft,
@@ -897,8 +985,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 10,
   },
-  hubBentoRightCol: {
-    flex: 1.05,
+  hubBentoStackCol: {
+    flex: 1.06,
     gap: 10,
   },
   hubBentoBottomRow: {
@@ -906,8 +994,8 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   artCardTall: {
-    flex: 0.95,
-    minHeight: 196,
+    flex: 0.94,
+    minHeight: 206,
     borderRadius: GladRadii.lg,
     padding: 15,
     overflow: 'hidden',
@@ -916,34 +1004,35 @@ const styles = StyleSheet.create({
   },
   artCardCompact: {
     flex: 1,
-    minHeight: 93,
+    minHeight: 98,
     borderRadius: GladRadii.lg,
     padding: 14,
     overflow: 'hidden',
     position: 'relative',
     ...GladShadows.card,
   },
-  artCardBottomWide: {
-    flex: 1.1,
-    minHeight: 106,
+  artCardCompactInner: {
+    flex: 1,
+    justifyContent: 'space-between',
+    zIndex: 2,
+  },
+  artCardBottomEqual: {
+    flex: 1,
+    minHeight: 112,
     borderRadius: GladRadii.lg,
-    padding: 15,
+    padding: 14,
     overflow: 'hidden',
     position: 'relative',
     ...GladShadows.card,
   },
-  artCardBottomNarrow: {
-    flex: 0.9,
-    minHeight: 106,
-    borderRadius: GladRadii.lg,
-    padding: 15,
-    overflow: 'hidden',
-    position: 'relative',
-    ...GladShadows.card,
+  artCardBottomInner: {
+    flex: 1,
+    justifyContent: 'space-between',
+    zIndex: 2,
   },
   artCardContent: {
     zIndex: 2,
-    gap: 3,
+    gap: 2,
   },
   artCardHeader: {
     flexDirection: 'row',
@@ -954,16 +1043,15 @@ const styles = StyleSheet.create({
   },
   artCardTitleLg: {
     fontFamily: GladFonts.bold,
-    fontSize: 16.5,
-    letterSpacing: -0.3,
+    fontSize: 17,
+    letterSpacing: -0.35,
     color: GladColors.fg,
   },
   artCardTitleSm: {
     fontFamily: GladFonts.bold,
-    fontSize: 14,
-    letterSpacing: -0.2,
+    fontSize: 14.5,
+    letterSpacing: -0.25,
     color: GladColors.fg,
-    flexShrink: 1,
   },
   artCardSub: {
     fontFamily: GladFonts.medium,
@@ -976,14 +1064,36 @@ const styles = StyleSheet.create({
     fontFamily: GladFonts.medium,
     fontSize: 11.5,
     color: 'rgba(11, 17, 32, 0.62)',
-    maxWidth: '64%',
     zIndex: 2,
   },
   artCountPill: {
+    backgroundColor: 'rgba(255, 255, 255, 0.88)',
+    borderRadius: GladRadii.pill,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    minWidth: 26,
+    alignItems: 'center',
+  },
+  artCountPillSelf: {
+    alignSelf: 'flex-start',
+    backgroundColor: 'rgba(255, 255, 255, 0.88)',
+    borderRadius: GladRadii.pill,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    minWidth: 28,
+    alignItems: 'center',
+  },
+  artTagPillSelf: {
+    alignSelf: 'flex-start',
     backgroundColor: 'rgba(255, 255, 255, 0.82)',
     borderRadius: GladRadii.pill,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  artTagText: {
+    fontFamily: GladFonts.semibold,
+    fontSize: 11,
+    color: 'rgba(11, 17, 32, 0.72)',
   },
   artCountText: {
     fontFamily: GladFonts.bold,
@@ -992,53 +1102,35 @@ const styles = StyleSheet.create({
   },
   artImgTall: {
     position: 'absolute',
-    right: -12,
-    bottom: -10,
-    width: '108%',
-    height: '78%',
+    right: -16,
+    bottom: -12,
+    width: '142%',
+    height: '88%',
     zIndex: 1,
   },
   artImgCompact: {
     position: 'absolute',
-    right: -8,
-    bottom: -8,
-    width: '74%',
-    height: '92%',
+    right: -14,
+    bottom: -14,
+    width: '104%',
+    height: '135%',
     zIndex: 1,
   },
   artImgMail: {
     position: 'absolute',
-    right: -10,
-    bottom: -10,
-    width: '74%',
-    height: '96%',
+    right: -16,
+    bottom: -12,
+    width: '124%',
+    height: '104%',
     zIndex: 1,
   },
   artImgPeople: {
     position: 'absolute',
-    right: -10,
-    bottom: -10,
-    width: '82%',
-    height: '88%',
+    right: -14,
+    bottom: -14,
+    width: '108%',
+    height: '118%',
     zIndex: 1,
-  },
-  clientQuickRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  clientQuickTile: {
-    flex: 1,
-    minHeight: 88,
-    borderRadius: GladRadii.lg,
-    padding: 14,
-    overflow: 'hidden',
-    position: 'relative',
-    ...GladShadows.card,
-  },
-  clientQuickTitle: {
-    fontFamily: GladFonts.bold,
-    fontSize: 13.5,
-    color: GladColors.fg,
   },
   section: { gap: 10 },
   sectionHeader: {
@@ -1070,6 +1162,7 @@ const styles = StyleSheet.create({
   },
   pagerBleedWrap: {
     marginHorizontal: -4,
+    overflow: 'hidden',
   },
   pagerScrollContent: {
     alignItems: 'flex-start',
@@ -1104,11 +1197,25 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
+  thirdFadeWrap: {
+    position: 'relative',
+  },
+  thirdCardFadeOverlay: {
+    position: 'absolute',
+    left: -4,
+    right: -4,
+    top: 0,
+    bottom: -6,
+    zIndex: 4,
+  },
   cardTitle: {
     fontFamily: GladFonts.semibold,
     fontSize: 15,
     color: GladColors.fg,
+  },
+  cardTopTitle: {
     flex: 1,
+    minWidth: 0,
   },
   cardMeta: {
     fontFamily: GladFonts.medium,

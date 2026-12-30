@@ -1,6 +1,5 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
-  ActivityIndicator,
   Keyboard,
   Linking,
   Pressable,
@@ -22,11 +21,12 @@ import {
   BrandHeader,
   CardDetailsButton,
   DetailRow,
+  ModalSheetScrollView,
   ScalePressable,
   StatusPill,
   useCollapsingHeader,
-  useKeyboardShift,
 } from '@/components/GladUi';
+import { TappingHandLoader } from '@/components/TappingHandLoader';
 import {
   GladColors,
   GladFonts,
@@ -44,6 +44,11 @@ import {
   MailMessageSummary,
   StudioMailboxAddress,
 } from '@/lib/api';
+import {
+  EmailBlock,
+  EmailInlineSpan,
+  parseEmailToBlocks,
+} from '@/lib/emailParser';
 
 const MAILBOX_FILTERS: {
   id: 'all' | StudioMailboxAddress;
@@ -54,11 +59,32 @@ const MAILBOX_FILTERS: {
   { id: 'contact@gladstudio.net', label: 'contact@' },
 ];
 
-const FOLDERS: MailFolderName[] = ['Inbox', 'Sent', 'Drafts', 'Trash'];
+const FOLDERS: { name: MailFolderName; icon: keyof typeof Ionicons.glyphMap }[] = [
+  { name: 'Inbox', icon: 'mail-outline' },
+  { name: 'Sent', icon: 'paper-plane-outline' },
+  { name: 'Drafts', icon: 'document-text-outline' },
+  { name: 'Trash', icon: 'trash-outline' },
+];
 const SENDERS: StudioMailboxAddress[] = [
   'hello@gladstudio.net',
   'contact@gladstudio.net',
 ];
+
+function decodeHtmlText(raw: string, collapseSpaces = true): string {
+  const decoded = raw
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&#x27;|&apos;/gi, "'")
+    .replace(/&#(\d+);/g, (_m, dec) => String.fromCharCode(Number(dec)))
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hex) => String.fromCharCode(parseInt(hex, 16)));
+  if (!collapseSpaces) {
+    return decoded.replace(/\r\n/g, '\n').trim();
+  }
+  return decoded.replace(/\s+/g, ' ').trim();
+}
 
 function formatMailTime(iso: string | null): string {
   if (!iso) return '—';
@@ -87,12 +113,132 @@ function extractSenderName(raw: string): string {
   return cleaned || extractEmailAddress(raw) || 'Sender';
 }
 
+function renderInlineSpans(
+  spans: EmailInlineSpan[],
+  onOpenLink: (url: string) => void
+) {
+  return spans.map((span, idx) => {
+    const style = [
+      span.bold && styles.emailBold,
+      span.italic && styles.emailItalic,
+      span.code && styles.emailCode,
+      span.href && styles.emailLink,
+    ];
+    if (span.href) {
+      const targetUrl = span.href;
+      return (
+        <Text
+          key={idx}
+          style={style}
+          onPress={() => onOpenLink(targetUrl)}
+        >
+          {span.text}
+        </Text>
+      );
+    }
+    return (
+      <Text key={idx} style={style}>
+        {span.text}
+      </Text>
+    );
+  });
+}
+
+function FormattedEmailBody({
+  htmlContent,
+  textContent,
+  onOpenLink,
+}: {
+  htmlContent?: string | null;
+  textContent: string;
+  onOpenLink: (url: string) => void;
+}) {
+  const blocks: EmailBlock[] = React.useMemo(
+    () => parseEmailToBlocks(htmlContent, textContent),
+    [htmlContent, textContent]
+  );
+
+  return (
+    <View style={styles.emailBlocksWrap}>
+      {blocks.map((block, idx) => {
+        if (block.kind === 'divider') {
+          return <View key={idx} style={styles.emailDivider} />;
+        }
+        if (block.kind === 'heading') {
+          return (
+            <Text
+              key={idx}
+              style={
+                block.level === 1
+                  ? styles.emailH1
+                  : block.level === 2
+                  ? styles.emailH2
+                  : styles.emailH3
+              }
+            >
+              {renderInlineSpans(block.spans, onOpenLink)}
+            </Text>
+          );
+        }
+        if (block.kind === 'bullet') {
+          return (
+            <View key={idx} style={styles.emailBulletRow}>
+              <Text style={styles.emailBulletDot}>•</Text>
+              <Text style={styles.emailBulletText}>
+                {renderInlineSpans(block.spans, onOpenLink)}
+              </Text>
+            </View>
+          );
+        }
+        if (block.kind === 'quote') {
+          return (
+            <View key={idx} style={styles.emailQuoteBox}>
+              <Text style={styles.emailQuoteText}>
+                {renderInlineSpans(block.spans, onOpenLink)}
+              </Text>
+            </View>
+          );
+        }
+        if (block.kind === 'kv') {
+          return (
+            <View key={idx} style={styles.emailKvRow}>
+              <Text style={styles.emailKvLabel} numberOfLines={1}>
+                {block.label}
+              </Text>
+              <Text style={styles.emailKvValue}>
+                {renderInlineSpans(block.value, onOpenLink)}
+              </Text>
+            </View>
+          );
+        }
+        if (block.kind === 'cta') {
+          return (
+            <ScalePressable
+              key={idx}
+              onPress={() => onOpenLink(block.href)}
+              style={styles.emailCtaBtn}
+            >
+              <Text style={styles.emailCtaText}>{block.label}</Text>
+              <Ionicons name="open-outline" size={14} color={GladColors.primary} />
+            </ScalePressable>
+          );
+        }
+        return (
+          <Text key={idx} style={styles.emailBodyParagraph}>
+            {renderInlineSpans(block.spans, onOpenLink)}
+          </Text>
+        );
+      })}
+    </View>
+  );
+}
+
 export default function StudioMailScreen() {
   const { token } = useAuth();
   const toast = useToast();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { scrollY, scrollHandler, headerHeight, setHeaderHeight } = useCollapsingHeader();
+  const { scrollY, scrollRef, scrollHandler, headerHeight, setHeaderHeight } = useCollapsingHeader();
 
   const [mailbox, setMailbox] = useState<'all' | StudioMailboxAddress>('all');
   const [folder, setFolder] = useState<MailFolderName>('Inbox');
@@ -123,17 +269,6 @@ export default function StudioMailScreen() {
   const [composeSubject, setComposeSubject] = useState('');
   const [composeContent, setComposeContent] = useState('');
   const [sendingCompose, setSendingCompose] = useState(false);
-
-  const composeFormRef = useRef<React.ComponentRef<typeof View> | null>(null);
-  const replyBoxRef = useRef<React.ComponentRef<typeof View> | null>(null);
-  const {
-    animatedShiftStyle: composeShiftStyle,
-    registerFocusedView: registerComposeFocus,
-  } = useKeyboardShift(18);
-  const {
-    animatedShiftStyle: detailShiftStyle,
-    registerFocusedView: registerDetailFocus,
-  } = useKeyboardShift(18);
 
   const loadMail = useCallback(
     async (isRefresh = false) => {
@@ -356,6 +491,7 @@ export default function StudioMailScreen() {
         />
 
         <Animated.ScrollView
+          ref={scrollRef}
           onScroll={scrollHandler}
           scrollEventThrottle={16}
           contentContainerStyle={[
@@ -380,6 +516,18 @@ export default function StudioMailScreen() {
           >
             {MAILBOX_FILTERS.map((item) => {
               const active = mailbox === item.id;
+              const binding =
+                item.id === 'all'
+                  ? undefined
+                  : mailboxes.find((m) => m.address === item.id);
+              const showStatusDot = item.id !== 'all' && configured !== false;
+              const isBound = binding?.configured ?? configured === true;
+              const dotColor = isBound
+                ? active
+                  ? '#34D399'
+                  : '#10B981'
+                : GladColors.warning;
+
               return (
                 <Pressable
                   key={item.id}
@@ -389,6 +537,14 @@ export default function StudioMailScreen() {
                     active ? styles.filterChipActive : styles.filterChipIdle,
                   ]}
                 >
+                  {showStatusDot ? (
+                    <View
+                      style={[
+                        styles.mailboxFilterDot,
+                        { backgroundColor: dotColor },
+                      ]}
+                    />
+                  ) : null}
                   <Text
                     style={[
                       styles.filterText,
@@ -408,24 +564,29 @@ export default function StudioMailScreen() {
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.filterRow}
           >
-            {FOLDERS.map((f) => {
-              const active = folder === f;
+            {FOLDERS.map((item) => {
+              const active = folder === item.name;
               return (
                 <Pressable
-                  key={f}
-                  onPress={() => setFolder(f)}
+                  key={item.name}
+                  onPress={() => setFolder(item.name)}
                   style={[
                     styles.folderChip,
                     active ? styles.folderChipActive : styles.folderChipIdle,
                   ]}
                 >
+                  <Ionicons
+                    name={item.icon}
+                    size={13}
+                    color={active ? GladColors.primaryInk : GladColors.fgMuted}
+                  />
                   <Text
                     style={[
                       styles.folderText,
                       active ? styles.folderTextActive : styles.folderTextIdle,
                     ]}
                   >
-                    {f}
+                    {item.name}
                   </Text>
                 </Pressable>
               );
@@ -497,23 +658,12 @@ export default function StudioMailScreen() {
             </View>
           ) : null}
 
-          {/* Mailbox Binding Summary */}
-          {mailboxes.length > 0 && configured ? (
+          {/* Reconnect action only if a mailbox is disconnected */}
+          {configured && mailboxes.some((mb) => !mb.configured) ? (
             <View style={styles.bindingRow}>
-              {mailboxes.map((mb) =>
-                mb.configured ? (
-                  <View key={mb.address} style={styles.bindingPill}>
-                    <View
-                      style={[
-                        styles.bindingDot,
-                        { backgroundColor: GladColors.success },
-                      ]}
-                    />
-                    <Text style={styles.bindingText} numberOfLines={1}>
-                      {mb.address}
-                    </Text>
-                  </View>
-                ) : (
+              {mailboxes
+                .filter((mb) => !mb.configured)
+                .map((mb) => (
                   <ScalePressable
                     key={mb.address}
                     onPress={() => void handleConnectZoho(mb.address)}
@@ -529,15 +679,13 @@ export default function StudioMailScreen() {
                       Connect {mb.address}
                     </Text>
                   </ScalePressable>
-                )
-              )}
+                ))}
             </View>
           ) : null}
 
           {loading ? (
             <View style={styles.loadingWrap}>
-              <ActivityIndicator size="large" color={GladColors.primary} />
-              <Text style={styles.loadingText}>Syncing Zoho Mail…</Text>
+              <TappingHandLoader label="Syncing Zoho Mail…" />
             </View>
           ) : messages.length === 0 ? (
             <View style={styles.emptyCard}>
@@ -549,66 +697,124 @@ export default function StudioMailScreen() {
               </Text>
             </View>
           ) : (
-            messages.map((msg, idx) => (
-              <AnimatedSection key={`${msg.accountId}-${msg.messageId}-${idx}`} delay={idx * 25}>
-                <ScalePressable onPress={() => void openMessage(msg)} style={styles.card}>
-                  <View style={styles.cardTop}>
-                    <View style={styles.senderRow}>
-                      {msg.isUnread ? <View style={styles.unreadDot} /> : null}
-                      <Text
-                        style={[
-                          styles.senderText,
-                          msg.isUnread && styles.senderTextUnread,
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {extractSenderName(msg.senderName || msg.fromAddress)}
-                      </Text>
-                    </View>
-                    <Text style={styles.timeText}>{formatMailTime(msg.receivedTime)}</Text>
-                  </View>
+            messages.map((msg, idx) => {
+              const senderLabel = extractSenderName(
+                msg.senderName || msg.fromAddress
+              );
+              const senderInitial = (senderLabel.trim()[0] ?? 'M').toUpperCase();
+              const isContactBox = msg.mailbox === 'contact@gladstudio.net';
+              const cleanSubject = decodeHtmlText(msg.subject || '(No subject)');
+              const cleanSnippet = msg.summary
+                ? decodeHtmlText(msg.summary)
+                : '';
 
-                  <Text
-                    style={[
-                      styles.subjectText,
-                      msg.isUnread && styles.subjectTextUnread,
-                    ]}
-                    numberOfLines={1}
+              return (
+                <AnimatedSection
+                  key={`${msg.accountId}-${msg.messageId}-${idx}`}
+                  delay={idx * 25}
+                >
+                  <ScalePressable
+                    onPress={() => void openMessage(msg)}
+                    style={[styles.card, msg.isUnread && styles.cardUnread]}
                   >
-                    {msg.subject}
-                  </Text>
+                    <View style={styles.cardHeaderRow}>
+                      <View
+                        style={[
+                          styles.senderAvatar,
+                          isContactBox
+                            ? styles.senderAvatarViolet
+                            : styles.senderAvatarBlue,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.senderAvatarText,
+                            isContactBox
+                              ? styles.senderAvatarTextViolet
+                              : styles.senderAvatarTextBlue,
+                          ]}
+                        >
+                          {senderInitial}
+                        </Text>
+                      </View>
 
-                  {msg.summary ? (
-                    <Text style={styles.snippetText} numberOfLines={2}>
-                      {msg.summary}
-                    </Text>
-                  ) : null}
-
-                  <View style={styles.cardFooter}>
-                    <View style={styles.badgeRow}>
-                      <StatusPill
-                        label={
-                          msg.mailbox === 'contact@gladstudio.net'
-                            ? 'contact@'
-                            : 'hello@'
-                        }
-                        tone={
-                          msg.mailbox === 'contact@gladstudio.net'
-                            ? 'violet'
-                            : 'primary'
-                        }
-                      />
-                      {msg.hasAttachment ? (
-                        <View style={styles.attachBadge}>
-                          <Ionicons name="attach" size={13} color={GladColors.fgMuted} />
+                      <View style={styles.cardHeaderCopy}>
+                        <View style={styles.cardTop}>
+                          <View style={styles.senderRow}>
+                            {msg.isUnread ? <View style={styles.unreadDot} /> : null}
+                            <Text
+                              style={[
+                                styles.senderText,
+                                msg.isUnread && styles.senderTextUnread,
+                              ]}
+                              numberOfLines={1}
+                            >
+                              {senderLabel}
+                            </Text>
+                          </View>
+                          <Text style={styles.timeText}>
+                            {formatMailTime(msg.receivedTime)}
+                          </Text>
                         </View>
-                      ) : null}
+
+                        <Text
+                          style={[
+                            styles.subjectText,
+                            msg.isUnread && styles.subjectTextUnread,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {cleanSubject}
+                        </Text>
+                      </View>
                     </View>
-                    <CardDetailsButton onPress={() => void openMessage(msg)} label="Read" />
-                  </View>
-                </ScalePressable>
-              </AnimatedSection>
-            ))
+
+                    {cleanSnippet ? (
+                      <Text style={styles.snippetText} numberOfLines={2}>
+                        {cleanSnippet}
+                      </Text>
+                    ) : null}
+
+                    <View style={styles.cardFooter}>
+                      <View style={styles.badgeRow}>
+                        <View
+                          style={[
+                            styles.mailboxBadge,
+                            isContactBox
+                              ? styles.mailboxBadgeViolet
+                              : styles.mailboxBadgeBlue,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.mailboxBadgeText,
+                              isContactBox
+                                ? styles.mailboxBadgeTextViolet
+                                : styles.mailboxBadgeTextBlue,
+                            ]}
+                          >
+                            {isContactBox ? 'contact@' : 'hello@'}
+                          </Text>
+                        </View>
+                        {msg.hasAttachment ? (
+                          <View style={styles.attachBadge}>
+                            <Ionicons
+                              name="attach"
+                              size={13}
+                              color={GladColors.fgMuted}
+                            />
+                          </View>
+                        ) : null}
+                      </View>
+                      <CardDetailsButton
+                        onPress={() => void openMessage(msg)}
+                        label="Read"
+                      />
+                    </View>
+                  </ScalePressable>
+                </AnimatedSection>
+              );
+            })
           )}
         </Animated.ScrollView>
         <BottomEdgeFade />
@@ -623,22 +829,33 @@ export default function StudioMailScreen() {
         }}
         paddingBottom={Math.max(insets.bottom, 20) + 12}
         maxHeight="92%"
-        shiftStyle={detailShiftStyle}
       >
         {selectedMsg ? (
           <>
             <View style={styles.sheetHeader}>
               <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
-                <StatusPill
-                  label={selectedMsg.mailbox}
-                  tone={
+                <View
+                  style={[
+                    styles.mailboxBadge,
                     selectedMsg.mailbox === 'contact@gladstudio.net'
-                      ? 'violet'
-                      : 'primary'
-                  }
-                />
+                      ? styles.mailboxBadgeViolet
+                      : styles.mailboxBadgeBlue,
+                    { alignSelf: 'flex-start' },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.mailboxBadgeText,
+                      selectedMsg.mailbox === 'contact@gladstudio.net'
+                        ? styles.mailboxBadgeTextViolet
+                        : styles.mailboxBadgeTextBlue,
+                    ]}
+                  >
+                    {selectedMsg.mailbox}
+                  </Text>
+                </View>
                 <Text style={styles.sheetTitle} numberOfLines={2}>
-                  {(detail ?? selectedMsg).subject}
+                  {decodeHtmlText((detail ?? selectedMsg).subject || '(No subject)')}
                 </Text>
               </View>
               <Pressable
@@ -652,12 +869,7 @@ export default function StudioMailScreen() {
               </Pressable>
             </View>
 
-            <ScrollView
-              bounces={false}
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={styles.sheetScroll}
-            >
+            <ModalSheetScrollView contentContainerStyle={styles.sheetScroll}>
               <View style={styles.detailCardBox}>
                 <DetailRow
                   label="From"
@@ -682,14 +894,23 @@ export default function StudioMailScreen() {
 
               {loadingDetail ? (
                 <View style={styles.detailLoader}>
-                  <ActivityIndicator color={GladColors.primary} />
-                  <Text style={styles.loadingText}>Loading full message…</Text>
+                  <TappingHandLoader scale={0.76} label="Loading full message…" />
                 </View>
               ) : (
                 <View style={styles.messageBodyBox}>
-                  <Text style={styles.messageBodyText}>
-                    {detail?.textContent || selectedMsg.summary || '(Empty message)'}
-                  </Text>
+                  <FormattedEmailBody
+                    htmlContent={detail?.htmlContent}
+                    textContent={
+                      detail?.textContent ||
+                      selectedMsg.summary ||
+                      '(Empty message)'
+                    }
+                    onOpenLink={(url) => {
+                      void Linking.openURL(url).catch(() =>
+                        toast.error('Unable to open link')
+                      );
+                    }}
+                  />
                   {detail && detail.attachments.length > 0 ? (
                     <View style={styles.attachmentsBox}>
                       <Text style={styles.attachmentsTitle}>
@@ -717,11 +938,7 @@ export default function StudioMailScreen() {
               </ScalePressable>
 
               {/* Quick Reply Box */}
-              <View
-                ref={replyBoxRef}
-                collapsable={false}
-                style={styles.replyBox}
-              >
+              <View style={styles.replyBox}>
                 <Text style={styles.fieldLabel}>Reply From</Text>
                 <View style={styles.senderChoices}>
                   {SENDERS.map((addr) => {
@@ -753,7 +970,6 @@ export default function StudioMailScreen() {
                 <TextInput
                   value={replyBody}
                   onChangeText={setReplyBody}
-                  onFocus={() => registerDetailFocus(replyBoxRef.current)}
                   placeholder="Write your reply…"
                   placeholderTextColor={GladColors.fgDim}
                   multiline
@@ -771,7 +987,7 @@ export default function StudioMailScreen() {
                   </Text>
                 </ScalePressable>
               </View>
-            </ScrollView>
+            </ModalSheetScrollView>
           </>
         ) : null}
       </BottomSheetModal>
@@ -785,7 +1001,6 @@ export default function StudioMailScreen() {
         }}
         paddingBottom={Math.max(insets.bottom, 20) + 12}
         maxHeight="90%"
-        shiftStyle={composeShiftStyle}
       >
         <View style={styles.sheetHeader}>
           <View style={{ flex: 1 }}>
@@ -803,13 +1018,8 @@ export default function StudioMailScreen() {
           </Pressable>
         </View>
 
-        <ScrollView
-          bounces={false}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.sheetScroll}
-        >
-          <View ref={composeFormRef} collapsable={false} style={styles.composeForm}>
+        <ModalSheetScrollView contentContainerStyle={styles.sheetScroll}>
+          <View style={styles.composeForm}>
             <Text style={styles.fieldLabel}>From</Text>
             <View style={styles.senderChoices}>
               {SENDERS.map((addr) => {
@@ -842,7 +1052,6 @@ export default function StudioMailScreen() {
             <TextInput
               value={composeTo}
               onChangeText={setComposeTo}
-              onFocus={() => registerComposeFocus(composeFormRef.current)}
               placeholder="client@company.com"
               placeholderTextColor={GladColors.fgDim}
               keyboardType="email-address"
@@ -855,7 +1064,6 @@ export default function StudioMailScreen() {
             <TextInput
               value={composeCc}
               onChangeText={setComposeCc}
-              onFocus={() => registerComposeFocus(composeFormRef.current)}
               placeholder="partner@gladstudio.net"
               placeholderTextColor={GladColors.fgDim}
               keyboardType="email-address"
@@ -868,7 +1076,6 @@ export default function StudioMailScreen() {
             <TextInput
               value={composeSubject}
               onChangeText={setComposeSubject}
-              onFocus={() => registerComposeFocus(composeFormRef.current)}
               placeholder="Project kickoff & weekly sprint plan"
               placeholderTextColor={GladColors.fgDim}
               style={styles.input}
@@ -878,7 +1085,6 @@ export default function StudioMailScreen() {
             <TextInput
               value={composeContent}
               onChangeText={setComposeContent}
-              onFocus={() => registerComposeFocus(composeFormRef.current)}
               placeholder="Write your email…"
               placeholderTextColor={GladColors.fgDim}
               multiline
@@ -896,7 +1102,7 @@ export default function StudioMailScreen() {
               </Text>
             </ScalePressable>
           </View>
-        </ScrollView>
+        </ModalSheetScrollView>
       </BottomSheetModal>
     </SafeAreaView>
   );
@@ -907,7 +1113,7 @@ const styles = StyleSheet.create({
   body: { flex: 1 },
   container: {
     paddingHorizontal: GladSpacing.lg,
-    paddingBottom: 120,
+    paddingBottom: 144,
     gap: 12,
   },
   filterRow: {
@@ -915,9 +1121,17 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   filterChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
     paddingHorizontal: 15,
     paddingVertical: 8,
     borderRadius: GladRadii.pill,
+  },
+  mailboxFilterDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
   },
   filterChipActive: {
     backgroundColor: GladColors.dark,
@@ -938,8 +1152,11 @@ const styles = StyleSheet.create({
     color: GladColors.fg,
   },
   folderChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     paddingHorizontal: 13,
-    paddingVertical: 6,
+    paddingVertical: 7,
     borderRadius: GladRadii.pill,
   },
   folderChipActive: {
@@ -961,13 +1178,14 @@ const styles = StyleSheet.create({
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 9,
     backgroundColor: GladColors.surface,
     borderRadius: GladRadii.pill,
     borderWidth: 1,
-    borderColor: GladColors.lineSolid,
-    paddingHorizontal: 14,
-    height: 44,
+    borderColor: GladColors.line,
+    paddingHorizontal: 15,
+    height: 45,
+    ...GladShadows.card,
   },
   searchInput: {
     flex: 1,
@@ -1064,11 +1282,6 @@ const styles = StyleSheet.create({
     backgroundColor: GladColors.primarySoft,
     borderColor: '#BFDBFE',
   },
-  bindingDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-  },
   bindingText: {
     fontFamily: GladFonts.medium,
     fontSize: 11.5,
@@ -1078,11 +1291,6 @@ const styles = StyleSheet.create({
     paddingVertical: 48,
     alignItems: 'center',
     gap: 10,
-  },
-  loadingText: {
-    fontFamily: GladFonts.medium,
-    fontSize: 13,
-    color: GladColors.fgMuted,
   },
   emptyCard: {
     backgroundColor: GladColors.surface,
@@ -1102,10 +1310,48 @@ const styles = StyleSheet.create({
   },
   card: {
     backgroundColor: GladColors.surface,
-    borderRadius: GladRadii.lg,
-    padding: 15,
-    gap: 6,
+    borderRadius: GladRadii.xl,
+    padding: 16,
+    gap: 10,
     ...GladShadows.card,
+  },
+  cardUnread: {
+    borderWidth: 1,
+    borderColor: '#DBEAFE',
+  },
+  cardHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+  },
+  senderAvatar: {
+    width: 38,
+    height: 38,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  senderAvatarBlue: {
+    backgroundColor: GladColors.primarySoft,
+  },
+  senderAvatarViolet: {
+    backgroundColor: GladColors.violetSoft,
+  },
+  senderAvatarText: {
+    fontFamily: GladFonts.bold,
+    fontSize: 15,
+  },
+  senderAvatarTextBlue: {
+    color: GladColors.primaryInk,
+  },
+  senderAvatarTextViolet: {
+    color: GladColors.violet,
+  },
+  cardHeaderCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
   },
   cardTop: {
     flexDirection: 'row',
@@ -1118,11 +1364,11 @@ const styles = StyleSheet.create({
     minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
+    gap: 6,
   },
   unreadDot: {
-    width: 8,
-    height: 8,
+    width: 7,
+    height: 7,
     borderRadius: 4,
     backgroundColor: GladColors.primary,
   },
@@ -1142,7 +1388,7 @@ const styles = StyleSheet.create({
   },
   subjectText: {
     fontFamily: GladFonts.medium,
-    fontSize: 14,
+    fontSize: 13.5,
     color: GladColors.fg,
   },
   subjectTextUnread: {
@@ -1151,8 +1397,29 @@ const styles = StyleSheet.create({
   snippetText: {
     fontFamily: GladFonts.regular,
     fontSize: 13,
-    lineHeight: 18,
+    lineHeight: 19,
     color: GladColors.fgMuted,
+  },
+  mailboxBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: GladRadii.pill,
+  },
+  mailboxBadgeBlue: {
+    backgroundColor: GladColors.primarySoft,
+  },
+  mailboxBadgeViolet: {
+    backgroundColor: GladColors.violetSoft,
+  },
+  mailboxBadgeText: {
+    fontFamily: GladFonts.semibold,
+    fontSize: 11,
+  },
+  mailboxBadgeTextBlue: {
+    color: GladColors.primaryInk,
+  },
+  mailboxBadgeTextViolet: {
+    color: GladColors.violet,
   },
   cardFooter: {
     flexDirection: 'row',
@@ -1195,7 +1462,7 @@ const styles = StyleSheet.create({
   },
   sheetScroll: {
     gap: 12,
-    paddingBottom: 16,
+    paddingBottom: 18,
   },
   detailCardBox: {
     backgroundColor: GladColors.surface,
@@ -1210,15 +1477,130 @@ const styles = StyleSheet.create({
   },
   messageBodyBox: {
     backgroundColor: GladColors.surface,
-    borderRadius: GladRadii.md,
-    padding: 14,
+    borderRadius: GladRadii.lg,
+    padding: 16,
+    gap: 12,
+  },
+  emailBlocksWrap: {
     gap: 10,
   },
-  messageBodyText: {
-    fontFamily: GladFonts.regular,
-    fontSize: 13.5,
+  emailH1: {
+    fontFamily: GladFonts.bold,
+    fontSize: 17,
+    lineHeight: 23,
+    color: GladColors.fg,
+  },
+  emailH2: {
+    fontFamily: GladFonts.bold,
+    fontSize: 15.5,
     lineHeight: 21,
     color: GladColors.fg,
+  },
+  emailH3: {
+    fontFamily: GladFonts.semibold,
+    fontSize: 14.5,
+    lineHeight: 20,
+    color: GladColors.fg,
+  },
+  emailBodyParagraph: {
+    fontFamily: GladFonts.regular,
+    fontSize: 14,
+    lineHeight: 21,
+    color: GladColors.fg,
+  },
+  emailBulletText: {
+    flex: 1,
+    fontFamily: GladFonts.regular,
+    fontSize: 14,
+    lineHeight: 21,
+    color: GladColors.fg,
+  },
+  emailBold: {
+    fontFamily: GladFonts.bold,
+    color: GladColors.fg,
+  },
+  emailItalic: {
+    fontStyle: 'italic',
+  },
+  emailCode: {
+    fontFamily: GladFonts.medium,
+    backgroundColor: GladColors.surface2,
+    color: GladColors.primaryInk,
+  },
+  emailLink: {
+    fontFamily: GladFonts.semibold,
+    color: GladColors.primary,
+    textDecorationLine: 'underline',
+  },
+  emailBulletRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    paddingLeft: 4,
+  },
+  emailBulletDot: {
+    fontFamily: GladFonts.bold,
+    fontSize: 15,
+    lineHeight: 21,
+    color: GladColors.primary,
+  },
+  emailQuoteBox: {
+    borderLeftWidth: 3,
+    borderLeftColor: '#CBD5E1',
+    paddingLeft: 10,
+    paddingVertical: 2,
+  },
+  emailQuoteText: {
+    fontFamily: GladFonts.regular,
+    fontSize: 13.5,
+    lineHeight: 20,
+    color: GladColors.fgMuted,
+  },
+  emailKvRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: GladColors.line,
+  },
+  emailKvLabel: {
+    fontFamily: GladFonts.semibold,
+    fontSize: 12.5,
+    color: GladColors.fgMuted,
+    maxWidth: '38%',
+  },
+  emailKvValue: {
+    flex: 1,
+    fontFamily: GladFonts.semibold,
+    fontSize: 13,
+    lineHeight: 19,
+    color: GladColors.fg,
+    textAlign: 'right',
+  },
+  emailCtaBtn: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: GladColors.primarySoft,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    borderRadius: GladRadii.pill,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    marginVertical: 2,
+  },
+  emailCtaText: {
+    fontFamily: GladFonts.bold,
+    fontSize: 13,
+    color: GladColors.primary,
+  },
+  emailDivider: {
+    height: 1,
+    backgroundColor: GladColors.line,
+    marginVertical: 4,
   },
   attachmentsBox: {
     borderTopWidth: 1,

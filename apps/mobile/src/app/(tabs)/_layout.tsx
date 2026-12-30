@@ -1,5 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  Easing as RNEasing,
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { Tabs } from 'expo-router';
 import Animated, {
   Easing,
@@ -26,8 +33,9 @@ const TAB_ICONS: Record<
   studio: { active: 'pulse', inactive: 'pulse-outline' },
 };
 
-const MENU_EASE = Easing.out(Easing.cubic);
-const CLOSE_EASE = Easing.in(Easing.cubic);
+const MENU_EASE = Easing.bezier(0.22, 1, 0.36, 1);
+const CLOSE_EASE = Easing.out(Easing.cubic);
+const TAB_EASE = RNEasing.bezier(0.22, 1, 0.36, 1);
 
 function RollupNavItem({
   label,
@@ -130,8 +138,8 @@ function FloatingRollupTabBar({
     }
 
     if (!menuMounted) return;
-    openProgress.set(withTiming(0, { duration: 170, easing: CLOSE_EASE }));
-    const timer = setTimeout(() => setMenuMounted(false), 185);
+    openProgress.set(withTiming(0, { duration: 190, easing: CLOSE_EASE }));
+    const timer = setTimeout(() => setMenuMounted(false), 205);
     return () => clearTimeout(timer);
   }, [isOpen, menuMounted, openProgress]);
 
@@ -198,7 +206,9 @@ function FloatingRollupTabBar({
                   canPreventDefault: true,
                 });
                 if (!isFocused && !event.defaultPrevented) {
-                  navigateToTab(route.key);
+                  requestAnimationFrame(() => {
+                    navigateToTab(route.key);
+                  });
                 }
               };
 
@@ -251,14 +261,36 @@ function FloatingRollupTabBar({
 
 export default function TabsLayout() {
   const { user } = useAuth();
+  const { width } = useWindowDimensions();
   if (!user) return null;
 
   return (
     <Tabs
+      detachInactiveScreens={false}
       tabBar={(props) => <FloatingRollupTabBar {...props} />}
       screenOptions={{
         headerShown: false,
-        animation: 'shift',
+        lazy: false,
+        sceneStyle: { backgroundColor: GladColors.bg },
+        transitionSpec: {
+          animation: 'timing',
+          config: {
+            duration: 280,
+            easing: TAB_EASE,
+          },
+        },
+        sceneStyleInterpolator: ({ current }) => ({
+          sceneStyle: {
+            transform: [
+              {
+                translateX: current.progress.interpolate({
+                  inputRange: [-1, 0, 1],
+                  outputRange: [-width, 0, width],
+                }),
+              },
+            ],
+          },
+        }),
       }}
     >
       <Tabs.Screen name="index" options={{ title: 'Cockpit' }} />

@@ -1,6 +1,5 @@
 import React, { useCallback, useState } from 'react';
 import {
-  ActivityIndicator,
   Image,
   ImageSourcePropType,
   Linking,
@@ -27,6 +26,7 @@ import {
   StatusPill,
   useCollapsingHeader,
 } from '@/components/GladUi';
+import { TappingHandLoader } from '@/components/TappingHandLoader';
 import {
   GladColors,
   GladFonts,
@@ -105,7 +105,7 @@ export default function StudioScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const isFounder = user?.role === 'founder';
-  const { scrollY, scrollHandler, headerHeight, setHeaderHeight } = useCollapsingHeader();
+  const { scrollY, scrollRef, scrollHandler, headerHeight, setHeaderHeight } = useCollapsingHeader();
 
   const [pulses, setPulses] = useState<ProductPulse[]>([]);
   const [selectedPulse, setSelectedPulse] = useState<ProductPulse | null>(null);
@@ -197,6 +197,7 @@ export default function StudioScreen() {
           rightBadge={{ label: 'Founder', tone: 'dark' }}
         />
         <Animated.ScrollView
+          ref={scrollRef}
           onScroll={scrollHandler}
           scrollEventThrottle={16}
           contentContainerStyle={[
@@ -217,12 +218,12 @@ export default function StudioScreen() {
         <AnimatedSection delay={40} style={styles.section}>
             <Text style={styles.sectionTitle}>Proprietary Product Pulse</Text>
             {loading && pulses.length === 0 ? (
-              <ActivityIndicator color={GladColors.primary} />
+              <TappingHandLoader scale={0.78} style={{ paddingVertical: 16 }} />
             ) : (
               pulses.map((pulse, idx) => {
                 const art = PULSE_ART[pulse.slug] ?? {
                   bg: '#EAF3FC',
-                  image: require('../../../assets/images/cards/leads-radar.jpg') as ImageSourcePropType,
+                  image: require('../../../assets/images/cards/stage-all.jpg') as ImageSourcePropType,
                 };
                 return (
                   <AnimatedSection
@@ -479,7 +480,7 @@ export default function StudioScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: GladColors.bg },
   body: { flex: 1 },
-  container: { paddingHorizontal: GladSpacing.lg, paddingBottom: 120, gap: 20 },
+  container: { paddingHorizontal: GladSpacing.lg, paddingBottom: 144, gap: 20 },
   section: { gap: 10 },
   sectionTitle: {
     fontFamily: GladFonts.bold,
@@ -533,21 +534,24 @@ const styles = StyleSheet.create({
   pulseShowcaseCard: {
     borderRadius: GladRadii.xl,
     padding: 18,
-    minHeight: 118,
+    minHeight: 132,
     overflow: 'hidden',
     position: 'relative',
+    justifyContent: 'space-between',
     ...GladShadows.card,
   },
   pulseShowcaseImg: {
     position: 'absolute',
-    right: -14,
-    bottom: -10,
-    width: '62%',
-    height: '112%',
+    right: -8,
+    bottom: -14,
+    width: '108%',
+    height: '165%',
     zIndex: 1,
   },
   pulseShowcaseForeground: {
-    gap: 14,
+    flex: 1,
+    justifyContent: 'space-between',
+    gap: 16,
     zIndex: 2,
   },
   pulseShowcaseFooter: {
@@ -587,7 +591,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sheetScroll: { gap: 12, paddingBottom: 8 },
+  sheetScroll: { gap: 12, paddingBottom: 18 },
   detailCardBox: {
     backgroundColor: GladColors.surface,
     borderRadius: GladRadii.lg,
@@ -644,10 +648,10 @@ const styles = StyleSheet.create({
   },
   opsThumbImg: {
     position: 'absolute',
-    right: -4,
-    bottom: -4,
-    width: '135%',
-    height: '135%',
+    right: -5,
+    bottom: -5,
+    width: '175%',
+    height: '175%',
   },
   opsTitle: { fontFamily: GladFonts.bold, fontSize: 14.5, color: GladColors.fg },
   rosterGrid: {

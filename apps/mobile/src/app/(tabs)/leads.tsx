@@ -22,11 +22,13 @@ import {
   CardDetailsButton,
   DetailRow,
   KeyboardAwareScrollView,
-  KeyboardField,
+  ModalSheetScrollView,
   ScalePressable,
   StatusPill,
   useCollapsingHeader,
 } from '@/components/GladUi';
+import { CompanyLogo } from '@/components/CompanyLogo';
+import { TappingHandLoader } from '@/components/TappingHandLoader';
 import {
   GladColors,
   GladFonts,
@@ -44,41 +46,26 @@ const LEAD_FILTERS: ('all' | LeadItem['status'])[] = [
   'contacted',
   'scoped',
   'won',
+  'archived',
+];
+
+const LEAD_STATUSES: LeadItem['status'][] = [
+  'new',
+  'contacted',
+  'scoped',
+  'won',
+  'archived',
 ];
 
 const LEAD_RADAR_ART =
   require('../../../assets/images/cards/leads-radar.jpg') as ImageSourcePropType;
 
-const LEAD_STATUS_THUMBS: Record<
-  LeadItem['status'],
-  { bg: string; image: ImageSourcePropType }
-> = {
-  new: {
-    bg: '#EAF3FC',
-    image: LEAD_RADAR_ART,
-  },
-  contacted: {
-    bg: '#FCF5E3',
-    image: require('../../../assets/images/cards/mail-card.jpg') as ImageSourcePropType,
-  },
-  scoped: {
-    bg: '#EFEDFA',
-    image: require('../../../assets/images/cards/stage-prototype.jpg') as ImageSourcePropType,
-  },
-  won: {
-    bg: '#E8F3EB',
-    image: require('../../../assets/images/cards/stage-launched.jpg') as ImageSourcePropType,
-  },
-  archived: {
-    bg: '#ECEEFA',
-    image: require('../../../assets/images/cards/github-card.jpg') as ImageSourcePropType,
-  },
-};
-
 const BUDGET_TIERS = [
   'MVP Sprint (3-4 wks)',
   'Dedicated Build (4-8 wks)',
   'Full Lifecycle Partnership',
+  '$15k – $40k',
+  '$40k – $100k',
 ];
 
 const PARTNERS = [
@@ -113,14 +100,31 @@ export default function LeadsScreen() {
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
-  const [showComposer, setShowComposer] = useState(false);
+  const [composerOpen, setComposerOpen] = useState(false);
+  const [editingLead, setEditingLead] = useState<LeadItem | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [company, setCompany] = useState('');
-  const [budget] = useState(BUDGET_TIERS[1]);
-  const [timeline] = useState('Within 4 weeks');
+  const [budget, setBudget] = useState(BUDGET_TIERS[1]);
+  const [timeline, setTimeline] = useState('Within 4 weeks');
+  const [assignedPartner, setAssignedPartner] = useState(PARTNERS[0]);
+  const [leadStatus, setLeadStatus] = useState<LeadItem['status']>('new');
   const [description, setDescription] = useState('');
+  const [scopeNotes, setScopeNotes] = useState('');
+  const [logoUrl, setLogoUrl] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const isOwnLead = useCallback(
+    (lead: LeadItem) => {
+      const owner = (lead.assigned_partner ?? '').trim().toLowerCase();
+      if (!owner || owner === 'unassigned') return true;
+      return owner === (user?.name ?? '').trim().toLowerCase();
+    },
+    [user?.name]
+  );
 
   const load = useCallback(
     async (isRefresh = false) => {
@@ -154,11 +158,45 @@ export default function LeadsScreen() {
     return leads.filter((l) => l.status === filter);
   }, [leads, filter]);
 
+  const openCreateLeadSheet = () => {
+    setEditingLead(null);
+    setConfirmDelete(false);
+    setName('');
+    setEmail('');
+    setCompany('');
+    setBudget(BUDGET_TIERS[1]);
+    setTimeline('Within 4 weeks');
+    setAssignedPartner(user?.name || PARTNERS[0]);
+    setLeadStatus('new');
+    setDescription('');
+    setScopeNotes('');
+    setLogoUrl('');
+    setComposerOpen(true);
+  };
+
+  const openEditLeadSheet = (lead: LeadItem) => {
+    if (!isOwnLead(lead)) return;
+    setSelectedLead(null);
+    setConfirmDelete(false);
+    setEditingLead(lead);
+    setName(lead.name);
+    setEmail(lead.email);
+    setCompany(lead.company ?? '');
+    setBudget(lead.budget_range || BUDGET_TIERS[1]);
+    setTimeline(lead.desired_timeline || 'Flexible');
+    setAssignedPartner(lead.assigned_partner || user?.name || PARTNERS[0]);
+    setLeadStatus(lead.status);
+    setDescription(lead.project_description ?? '');
+    setScopeNotes(lead.scope_notes ?? '');
+    setLogoUrl(lead.logo_url ?? '');
+    setComposerOpen(true);
+  };
+
   const handleLeadUpdate = async (
     lead: LeadItem,
     patch: { status?: LeadItem['status']; assignedPartner?: string }
   ) => {
-    if (!token) return;
+    if (!token || !isOwnLead(lead)) return;
     try {
       const res = await gladApi.updateLead(lead.id, patch, token);
       setLeads((prev) => prev.map((l) => (l.id === lead.id ? res.lead : l)));
@@ -173,39 +211,99 @@ export default function LeadsScreen() {
     }
   };
 
-  const handleCreateBrief = async () => {
-    const cleanDesc = description.trim();
-    const cleanEmail = email.trim();
+  const handleSaveLead = async () => {
     const cleanName = name.trim();
+    const cleanEmail = email.trim();
     const cleanCompany = company.trim();
+    const cleanDesc = description.trim();
+    const cleanBudget = budget.trim() || 'Not sure yet';
+    const cleanTimeline = timeline.trim() || 'Flexible';
+    const cleanLogoUrl = logoUrl.trim();
 
-    if (!cleanName || !cleanEmail || cleanDesc.length < 10) {
-      toast.error('Incomplete brief', 'Add contact details and at least 10 characters on scope.');
+    if (cleanName.length < 2 || !cleanEmail.includes('@') || cleanDesc.length < 4) {
+      toast.error(
+        'Incomplete lead',
+        'Add contact name, valid email, and scope details.'
+      );
+      return;
+    }
+
+    if (cleanLogoUrl && !/^https?:\/\/.+/i.test(cleanLogoUrl)) {
+      toast.error('Invalid logo URL', 'Use a full https:// or http:// image URL.');
       return;
     }
 
     setSubmitting(true);
     try {
-      const res = await gladApi.createLead({
-        name: cleanName,
-        email: cleanEmail,
-        company: cleanCompany,
-        budgetRange: budget,
-        desiredTimeline: timeline,
-        projectDescription: cleanDesc,
-        source: 'manual',
-      });
-      setLeads((prev) => [res.lead, ...prev]);
-      setShowComposer(false);
-      setName('');
-      setEmail('');
-      setCompany('');
-      setDescription('');
-      toast.success(`Added lead ${res.lead.name}`);
+      if (editingLead) {
+        if (!token) return;
+        const res = await gladApi.updateLead(
+          editingLead.id,
+          {
+            name: cleanName,
+            email: cleanEmail,
+            company: cleanCompany,
+            budgetRange: cleanBudget,
+            desiredTimeline: cleanTimeline,
+            projectDescription: cleanDesc,
+            status: leadStatus,
+            assignedPartner,
+            scopeNotes: scopeNotes.trim(),
+            logoUrl: cleanLogoUrl,
+          },
+          token
+        );
+        setLeads((prev) =>
+          prev.map((l) => (l.id === editingLead.id ? res.lead : l))
+        );
+        setEditingLead(null);
+        setComposerOpen(false);
+        toast.success('Lead updated');
+      } else {
+        const res = await gladApi.createLead(
+          {
+            name: cleanName,
+            email: cleanEmail,
+            company: cleanCompany,
+            budgetRange: cleanBudget,
+            desiredTimeline: cleanTimeline,
+            projectDescription: cleanDesc,
+            source: 'manual',
+            assignedPartner,
+            logoUrl: cleanLogoUrl,
+          },
+          token ?? undefined
+        );
+        setLeads((prev) => [res.lead, ...prev]);
+        setComposerOpen(false);
+        toast.success(`Added lead ${res.lead.company || res.lead.name}`);
+      }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to submit brief');
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : editingLead
+          ? 'Unable to update lead'
+          : 'Unable to submit lead'
+      );
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleDeleteLead = async (lead: LeadItem) => {
+    if (!token || !isOwnLead(lead)) return;
+    setDeleting(true);
+    try {
+      await gladApi.deleteLead(lead.id, token);
+      setLeads((prev) => prev.filter((l) => l.id !== lead.id));
+      setSelectedLead(null);
+      setConfirmDelete(false);
+      toast.success('Lead deleted');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to delete lead');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -222,15 +320,15 @@ export default function LeadsScreen() {
           title="Lead Radar"
           subtitle="Triage client inquiries and assign founding partners within 24h."
           rightAction={{
-            icon: showComposer ? 'close' : 'add',
-            onPress: () => setShowComposer((v) => !v),
+            icon: 'add',
+            onPress: openCreateLeadSheet,
             variant: 'primary',
-            accessibilityLabel: showComposer ? 'Close form' : 'Add lead',
+            accessibilityLabel: 'Add lead',
           }}
         />
         <KeyboardAwareScrollView
           scrollY={scrollY}
-          basePaddingBottom={120}
+          basePaddingBottom={144}
           contentContainerStyle={[
             styles.container,
             { paddingTop: headerHeight + 10 },
@@ -245,77 +343,6 @@ export default function LeadsScreen() {
             />
           }
         >
-
-        {showComposer && (
-          <AnimatedSection style={styles.card}>
-            <Text style={styles.cardTitle}>Capture Inbound / Referral Lead</Text>
-            <KeyboardField>
-              {(onFieldFocus) => (
-                <TextInput
-                  value={name}
-                  onFocus={onFieldFocus}
-                  onChangeText={setName}
-                  placeholder="Contact Name"
-                  placeholderTextColor={GladColors.fgDim}
-                  style={styles.input}
-                />
-              )}
-            </KeyboardField>
-            <KeyboardField>
-              {(onFieldFocus) => (
-                <TextInput
-                  value={email}
-                  onFocus={onFieldFocus}
-                  onChangeText={setEmail}
-                  placeholder="Email"
-                  placeholderTextColor={GladColors.fgDim}
-                  autoCapitalize="none"
-                  keyboardType="email-address"
-                  style={styles.input}
-                />
-              )}
-            </KeyboardField>
-            <KeyboardField>
-              {(onFieldFocus) => (
-                <TextInput
-                  value={company}
-                  onFocus={onFieldFocus}
-                  onChangeText={setCompany}
-                  placeholder="Company / Firm"
-                  placeholderTextColor={GladColors.fgDim}
-                  style={styles.input}
-                />
-              )}
-            </KeyboardField>
-            <KeyboardField>
-              {(onFieldFocus) => (
-                <TextInput
-                  value={description}
-                  onFocus={onFieldFocus}
-                  onChangeText={setDescription}
-                  placeholder="Scope & requirements..."
-                  placeholderTextColor={GladColors.fgDim}
-                  multiline
-                  style={[styles.input, styles.textArea]}
-                />
-              )}
-            </KeyboardField>
-            <ScalePressable
-              onPress={() => {
-                Keyboard.dismiss();
-                void handleCreateBrief();
-              }}
-              disabled={submitting}
-              style={styles.primaryBtn}
-            >
-              <Text style={styles.primaryBtnText}>
-                {submitting ? 'Saving…' : 'Save Lead'}
-              </Text>
-            </ScalePressable>
-          </AnimatedSection>
-        )}
-
-        {!showComposer ? (
           <AnimatedSection delay={30}>
             <ScalePressable
               onPress={() => setFilter((curr) => (curr === 'new' ? 'all' : 'new'))}
@@ -346,97 +373,332 @@ export default function LeadsScreen() {
               </View>
             </ScalePressable>
           </AnimatedSection>
-        ) : null}
 
-        <ScrollView
-          horizontal
-          style={styles.filterScroll}
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filterRow}
-        >
-          {LEAD_FILTERS.map((f) => {
-            const active = filter === f;
-            return (
-              <ScalePressable
-                key={f}
-                onPress={() => setFilter(f)}
-                style={[styles.filterChip, active && styles.filterChipActive]}
-              >
-                <Text style={[styles.filterText, active && styles.filterTextActive]}>
-                  {f === 'all' ? 'All' : f.charAt(0).toUpperCase() + f.slice(1)}
-                </Text>
-              </ScalePressable>
-            );
-          })}
-        </ScrollView>
+          <ScrollView
+            horizontal
+            style={styles.filterScroll}
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.filterRow}
+          >
+            {LEAD_FILTERS.map((f) => {
+              const active = filter === f;
+              return (
+                <ScalePressable
+                  key={f}
+                  onPress={() => setFilter(f)}
+                  style={[styles.filterChip, active && styles.filterChipActive]}
+                >
+                  <Text style={[styles.filterText, active && styles.filterTextActive]}>
+                    {f === 'all' ? 'All' : f.charAt(0).toUpperCase() + f.slice(1)}
+                  </Text>
+                </ScalePressable>
+              );
+            })}
+          </ScrollView>
 
-        {loading && leads.length === 0 ? (
-          <View style={styles.loadingWrap}>
-            <ActivityIndicator size="large" color={GladColors.primary} />
-          </View>
-        ) : (
-          visibleLeads.map((lead, idx) => {
-            const badge = getSlaBadge(lead.sla_deadline_at, lead.status);
-            const ownerFirst = lead.assigned_partner
-              ? lead.assigned_partner.split(' ')[0]
-              : 'Unassigned';
+          {loading && leads.length === 0 ? (
+            <View style={styles.loadingWrap}>
+              <TappingHandLoader />
+            </View>
+          ) : visibleLeads.length === 0 ? (
+            <View style={styles.emptyCard}>
+              <Ionicons name="radio-outline" size={20} color={GladColors.fgDim} />
+              <Text style={styles.emptyText}>No leads in this stage yet.</Text>
+            </View>
+          ) : (
+            visibleLeads.map((lead, idx) => {
+              const badge = getSlaBadge(lead.sla_deadline_at, lead.status);
+              const ownerFirst = lead.assigned_partner
+                ? lead.assigned_partner.split(' ')[0]
+                : 'Unassigned';
 
-            const thumb = LEAD_STATUS_THUMBS[lead.status] ?? LEAD_STATUS_THUMBS.new;
-            return (
-              <AnimatedSection key={lead.id} delay={idx * 45} style={styles.card}>
-                <View style={styles.leadHeaderRow}>
-                  <View style={[styles.leadThumbWrap, { backgroundColor: thumb.bg }]}>
-                    <Image
-                      source={thumb.image}
-                      resizeMode="cover"
-                      style={styles.leadThumbImg}
+              return (
+                <AnimatedSection key={lead.id} delay={idx * 45} style={styles.card}>
+                  <View style={styles.leadHeaderRow}>
+                    <CompanyLogo
+                      company={lead.company || lead.name}
+                      email={lead.email}
+                      logoUrl={lead.logo_url}
+                      size={46}
+                    />
+                    <View style={styles.leadHeaderText}>
+                      <View style={styles.rowBetween}>
+                        <Text style={styles.cardTitle} numberOfLines={1}>
+                          {lead.company || lead.name}
+                        </Text>
+                        <StatusPill label={badge.label} tone={badge.tone} />
+                      </View>
+
+                      <Text style={styles.metaText} numberOfLines={1}>
+                        {lead.name} · {lead.budget_range}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.cardFooter}>
+                    <Text style={styles.ownerText} numberOfLines={1}>
+                      Owner: {ownerFirst}
+                    </Text>
+                    <CardDetailsButton
+                      onPress={() => {
+                        setConfirmDelete(false);
+                        setSelectedLead(lead);
+                      }}
                     />
                   </View>
-                  <View style={styles.leadHeaderText}>
-                    <View style={styles.rowBetween}>
-                      <Text style={styles.cardTitle} numberOfLines={1}>
-                        {lead.company || lead.name}
-                      </Text>
-                      <StatusPill label={badge.label} tone={badge.tone} />
-                    </View>
-
-                    <Text style={styles.metaText} numberOfLines={1}>
-                      {lead.name} · {lead.budget_range}
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={styles.cardFooter}>
-                  <Text style={styles.ownerText} numberOfLines={1}>
-                    Owner: {ownerFirst}
-                  </Text>
-                  <CardDetailsButton onPress={() => setSelectedLead(lead)} />
-                </View>
-              </AnimatedSection>
-            );
-          })
-        )}
+                </AnimatedSection>
+              );
+            })
+          )}
         </KeyboardAwareScrollView>
       </View>
 
+      {/* Create / Edit Lead Bottom Sheet */}
+      <BottomSheetModal
+        visible={composerOpen}
+        onClose={() => {
+          setComposerOpen(false);
+          setEditingLead(null);
+        }}
+        paddingBottom={Math.max(insets.bottom, 24) + 12}
+      >
+        <View style={styles.rowBetween}>
+          <View style={styles.sheetHeaderIdentity}>
+            <CompanyLogo
+              company={company || name || 'New Lead'}
+              email={email}
+              logoUrl={logoUrl}
+              size={38}
+            />
+            <Text style={styles.sheetTitle}>
+              {editingLead ? 'Edit Lead' : 'New Inbound Lead'}
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => {
+              setComposerOpen(false);
+              setEditingLead(null);
+            }}
+            style={styles.closeBtn}
+          >
+            <Ionicons name="close" size={20} color={GladColors.fg} />
+          </Pressable>
+        </View>
+
+        <ModalSheetScrollView contentContainerStyle={styles.sheetBody}>
+          <View style={styles.sheetBody}>
+            <Text style={styles.fieldLabel}>Company / Firm</Text>
+            <TextInput
+              value={company}
+              onChangeText={setCompany}
+              placeholder="e.g. Shri Vrinda Group"
+              placeholderTextColor={GladColors.fgDim}
+              style={styles.input}
+            />
+
+            <Text style={styles.fieldLabel}>Contact Name</Text>
+            <TextInput
+              value={name}
+              onChangeText={setName}
+              placeholder="Contact Name"
+              placeholderTextColor={GladColors.fgDim}
+              style={styles.input}
+            />
+
+            <Text style={styles.fieldLabel}>Email</Text>
+            <TextInput
+              value={email}
+              onChangeText={setEmail}
+              placeholder="contact@company.com"
+              placeholderTextColor={GladColors.fgDim}
+              autoCapitalize="none"
+              keyboardType="email-address"
+              style={styles.input}
+            />
+
+            <Text style={styles.fieldLabel}>Budget / Engagement Tier</Text>
+            <View style={styles.chipWrap}>
+              {BUDGET_TIERS.map((tier) => {
+                const active = budget === tier;
+                return (
+                  <Pressable
+                    key={tier}
+                    onPress={() => setBudget(tier)}
+                    style={[styles.selectChip, active && styles.selectChipActive]}
+                  >
+                    <Text
+                      style={[
+                        styles.selectChipText,
+                        active && styles.selectChipTextActive,
+                      ]}
+                    >
+                      {tier}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <TextInput
+              value={budget}
+              onChangeText={setBudget}
+              placeholder="Or custom budget range"
+              placeholderTextColor={GladColors.fgDim}
+              style={styles.input}
+            />
+
+            <Text style={styles.fieldLabel}>Desired Timeline</Text>
+            <TextInput
+              value={timeline}
+              onChangeText={setTimeline}
+              placeholder="e.g. Within 4 weeks"
+              placeholderTextColor={GladColors.fgDim}
+              style={styles.input}
+            />
+
+            <Text style={styles.fieldLabel}>Owner</Text>
+            <View style={styles.chipWrap}>
+              {PARTNERS.map((partner) => {
+                const active = assignedPartner === partner;
+                return (
+                  <Pressable
+                    key={partner}
+                    onPress={() => setAssignedPartner(partner)}
+                    style={[styles.selectChip, active && styles.selectChipActive]}
+                  >
+                    <Text
+                      style={[
+                        styles.selectChipText,
+                        active && styles.selectChipTextActive,
+                      ]}
+                    >
+                      {partner.split(' ')[0]}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            {editingLead ? (
+              <>
+                <Text style={styles.fieldLabel}>Stage</Text>
+                <View style={styles.chipWrap}>
+                  {LEAD_STATUSES.map((st) => {
+                    const active = leadStatus === st;
+                    return (
+                      <Pressable
+                        key={st}
+                        onPress={() => setLeadStatus(st)}
+                        style={[styles.selectChip, active && styles.selectChipActive]}
+                      >
+                        <Text
+                          style={[
+                            styles.selectChipText,
+                            active && styles.selectChipTextActive,
+                          ]}
+                        >
+                          {st}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </>
+            ) : null}
+
+            <Text style={styles.fieldLabel}>Scope &amp; Requirements</Text>
+            <TextInput
+              value={description}
+              onChangeText={setDescription}
+              placeholder="Scope & requirements..."
+              placeholderTextColor={GladColors.fgDim}
+              multiline
+              style={[styles.input, styles.textArea]}
+            />
+
+            <Text style={styles.fieldLabel}>Internal Scope Notes</Text>
+            <TextInput
+              value={scopeNotes}
+              onChangeText={setScopeNotes}
+              placeholder="Call notes, next steps, risks..."
+              placeholderTextColor={GladColors.fgDim}
+              multiline
+              style={[styles.input, styles.textArea]}
+            />
+
+            <Text style={styles.fieldLabel}>Logo URL (optional)</Text>
+            <TextInput
+              value={logoUrl}
+              onChangeText={setLogoUrl}
+              placeholder="https://company.com/logo.png (auto-matched if blank)"
+              placeholderTextColor={GladColors.fgDim}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              style={styles.input}
+            />
+
+            <ScalePressable
+              onPress={() => {
+                Keyboard.dismiss();
+                void handleSaveLead();
+              }}
+              disabled={submitting}
+              style={styles.primaryBtn}
+            >
+              {submitting ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <Text style={styles.primaryBtnText}>
+                  {editingLead ? 'Save Changes' : 'Save Lead'}
+                </Text>
+              )}
+            </ScalePressable>
+          </View>
+        </ModalSheetScrollView>
+      </BottomSheetModal>
+
+      {/* Lead Detail Bottom Sheet */}
       <BottomSheetModal
         visible={selectedLead !== null}
-        onClose={() => setSelectedLead(null)}
+        onClose={() => {
+          setSelectedLead(null);
+          setConfirmDelete(false);
+        }}
         paddingBottom={Math.max(insets.bottom, 24) + 12}
       >
         {selectedLead ? (
           <>
             <View style={styles.rowBetween}>
-              <View style={styles.sheetHeaderCopy}>
-                <Text style={styles.sheetTitle} numberOfLines={2}>
-                  {selectedLead.company || selectedLead.name}
-                </Text>
-                <StatusPill
-                  label={getSlaBadge(selectedLead.sla_deadline_at, selectedLead.status).label}
-                  tone={getSlaBadge(selectedLead.sla_deadline_at, selectedLead.status).tone}
+              <View style={styles.sheetHeaderIdentity}>
+                <CompanyLogo
+                  company={selectedLead.company || selectedLead.name}
+                  email={selectedLead.email}
+                  logoUrl={selectedLead.logo_url}
+                  size={46}
                 />
+                <View style={styles.sheetHeaderCopy}>
+                  <Text style={styles.sheetTitle} numberOfLines={2}>
+                    {selectedLead.company || selectedLead.name}
+                  </Text>
+                  <StatusPill
+                    label={
+                      getSlaBadge(selectedLead.sla_deadline_at, selectedLead.status)
+                        .label
+                    }
+                    tone={
+                      getSlaBadge(selectedLead.sla_deadline_at, selectedLead.status)
+                        .tone
+                    }
+                  />
+                </View>
               </View>
-              <Pressable onPress={() => setSelectedLead(null)} style={styles.closeBtn}>
+              <Pressable
+                onPress={() => {
+                  setSelectedLead(null);
+                  setConfirmDelete(false);
+                }}
+                style={styles.closeBtn}
+              >
                 <Ionicons name="close" size={20} color={GladColors.fg} />
               </Pressable>
             </View>
@@ -449,6 +711,10 @@ export default function LeadsScreen() {
               <View style={styles.detailCardBox}>
                 <DetailRow label="Contact" value={selectedLead.name} />
                 <DetailRow label="Email" value={selectedLead.email} />
+                <DetailRow
+                  label="Owner"
+                  value={selectedLead.assigned_partner || 'Unassigned'}
+                />
                 <DetailRow label="Budget" value={selectedLead.budget_range} />
                 <DetailRow label="Timeline" value={selectedLead.desired_timeline} />
                 <DetailRow label="Source" value={selectedLead.source.replace('_', ' ')} />
@@ -459,44 +725,136 @@ export default function LeadsScreen() {
                 <Text style={styles.bodyText}>{selectedLead.project_description}</Text>
               </View>
 
-              <View style={styles.partnerRow}>
-                <Text style={styles.partnerLabel}>Owner</Text>
-                {PARTNERS.map((partner) => {
-                  const first = partner.split(' ')[0];
-                  const selected = selectedLead.assigned_partner === partner;
-                  return (
-                    <Pressable
-                      key={partner}
-                      onPress={() => handleLeadUpdate(selectedLead, { assignedPartner: partner })}
-                      style={[styles.partnerChip, selected && styles.partnerChipActive]}
-                    >
-                      <Text
-                        style={[
-                          styles.partnerChipText,
-                          selected && styles.partnerChipTextActive,
-                        ]}
-                      >
-                        {first}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
+              {selectedLead.scope_notes ? (
+                <View style={styles.scopeBox}>
+                  <Text style={styles.fieldLabel}>Scope Notes</Text>
+                  <Text style={styles.bodyText}>{selectedLead.scope_notes}</Text>
+                </View>
+              ) : null}
 
-              <View style={styles.statusActions}>
-                {(['contacted', 'scoped', 'won', 'archived'] as const).map((nextStatus) => {
-                  if (selectedLead.status === nextStatus) return null;
-                  return (
-                    <ScalePressable
-                      key={nextStatus}
-                      onPress={() => handleLeadUpdate(selectedLead, { status: nextStatus })}
-                      style={styles.actionChip}
-                    >
-                      <Text style={styles.actionChipText}>Mark {nextStatus}</Text>
-                    </ScalePressable>
-                  );
-                })}
-              </View>
+              {isOwnLead(selectedLead) ? (
+                <>
+                  <View style={styles.partnerRow}>
+                    <Text style={styles.partnerLabel}>Owner</Text>
+                    {PARTNERS.map((partner) => {
+                      const first = partner.split(' ')[0];
+                      const selected = selectedLead.assigned_partner === partner;
+                      return (
+                        <Pressable
+                          key={partner}
+                          onPress={() =>
+                            void handleLeadUpdate(selectedLead, {
+                              assignedPartner: partner,
+                            })
+                          }
+                          style={[styles.partnerChip, selected && styles.partnerChipActive]}
+                        >
+                          <Text
+                            style={[
+                              styles.partnerChipText,
+                              selected && styles.partnerChipTextActive,
+                            ]}
+                          >
+                            {first}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+
+                  <View style={styles.statusActions}>
+                    {LEAD_STATUSES.map((nextStatus) => {
+                      const isCurrent = selectedLead.status === nextStatus;
+                      return (
+                        <ScalePressable
+                          key={nextStatus}
+                          disabled={isCurrent}
+                          onPress={() =>
+                            void handleLeadUpdate(selectedLead, { status: nextStatus })
+                          }
+                          style={[
+                            styles.actionChip,
+                            isCurrent && styles.actionChipActive,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.actionChipText,
+                              isCurrent && styles.actionChipTextActive,
+                            ]}
+                          >
+                            {isCurrent ? nextStatus : `Mark ${nextStatus}`}
+                          </Text>
+                        </ScalePressable>
+                      );
+                    })}
+                  </View>
+
+                  <View style={styles.ownerActionsWrap}>
+                    {confirmDelete ? (
+                      <View style={styles.confirmDeleteRow}>
+                        <ScalePressable
+                          onPress={() => setConfirmDelete(false)}
+                          disabled={deleting}
+                          style={styles.cancelDeleteBtn}
+                        >
+                          <Text style={styles.cancelDeleteText}>Cancel</Text>
+                        </ScalePressable>
+                        <ScalePressable
+                          onPress={() => void handleDeleteLead(selectedLead)}
+                          disabled={deleting}
+                          style={styles.confirmDeleteBtn}
+                        >
+                          {deleting ? (
+                            <ActivityIndicator size="small" color="#FFFFFF" />
+                          ) : (
+                            <>
+                              <Ionicons name="trash-outline" size={15} color="#FFFFFF" />
+                              <Text style={styles.confirmDeleteText}>Confirm Delete</Text>
+                            </>
+                          )}
+                        </ScalePressable>
+                      </View>
+                    ) : (
+                      <View style={styles.ownerButtonsRow}>
+                        <ScalePressable
+                          onPress={() => openEditLeadSheet(selectedLead)}
+                          style={styles.editBtn}
+                        >
+                          <Ionicons
+                            name="create-outline"
+                            size={15}
+                            color={GladColors.primary}
+                          />
+                          <Text style={styles.editBtnText}>Edit Lead</Text>
+                        </ScalePressable>
+                        <ScalePressable
+                          onPress={() => setConfirmDelete(true)}
+                          style={styles.deleteBtn}
+                        >
+                          <Ionicons
+                            name="trash-outline"
+                            size={15}
+                            color={GladColors.danger}
+                          />
+                          <Text style={styles.deleteBtnText}>Delete</Text>
+                        </ScalePressable>
+                      </View>
+                    )}
+                  </View>
+                </>
+              ) : (
+                <View style={styles.readOnlyNote}>
+                  <Ionicons
+                    name="lock-closed-outline"
+                    size={14}
+                    color={GladColors.fgMuted}
+                  />
+                  <Text style={styles.readOnlyText}>
+                    Owned by {selectedLead.assigned_partner || 'another founder'} · View only
+                  </Text>
+                </View>
+              )}
             </ScrollView>
           </>
         ) : null}
@@ -509,15 +867,6 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: GladColors.bg },
   body: { flex: 1 },
   container: { paddingHorizontal: GladSpacing.lg, gap: 14 },
-  circleAddBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: GladColors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...GladShadows.card,
-  },
   filterScroll: { flexGrow: 0, flexShrink: 0 },
   filterRow: { gap: 8, paddingVertical: 6, paddingHorizontal: 2 },
   filterChip: {
@@ -535,6 +884,15 @@ const styles = StyleSheet.create({
   },
   filterTextActive: { color: '#FFFFFF' },
   loadingWrap: { paddingVertical: 48, alignItems: 'center' },
+  emptyCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: GladColors.surface,
+    padding: 18,
+    borderRadius: GladRadii.lg,
+  },
+  emptyText: { fontFamily: GladFonts.medium, fontSize: 13.5, color: GladColors.fgMuted },
   radarBannerCard: {
     backgroundColor: '#EAF3FC',
     borderRadius: GladRadii.xl,
@@ -569,61 +927,10 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: 'rgba(11, 17, 32, 0.64)',
   },
-  spotlightCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    backgroundColor: GladColors.surface,
-    borderRadius: GladRadii.xl,
-    padding: 12,
-    ...GladShadows.card,
-  },
-  spotlightThumb: {
-    width: 48,
-    height: 48,
-    borderRadius: 15,
-    overflow: 'hidden',
-    flexShrink: 0,
-  },
-  spotlightThumbImg: {
-    width: '100%',
-    height: '100%',
-  },
-  spotlightCopy: {
-    flex: 1,
-    minWidth: 0,
-    gap: 2,
-  },
-  spotlightTitle: {
-    fontFamily: GladFonts.bold,
-    fontSize: 14.5,
-    color: GladColors.fg,
-  },
-  spotlightSub: {
-    fontFamily: GladFonts.medium,
-    fontSize: 12,
-    lineHeight: 17,
-    color: GladColors.fgMuted,
-  },
   leadHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-  },
-  leadThumbWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
-    overflow: 'hidden',
-    position: 'relative',
-    flexShrink: 0,
-  },
-  leadThumbImg: {
-    position: 'absolute',
-    right: -4,
-    bottom: -4,
-    width: '135%',
-    height: '135%',
   },
   leadHeaderText: {
     flex: 1,
@@ -667,10 +974,18 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
+  sheetHeaderIdentity: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    flex: 1,
+    minWidth: 0,
+  },
   sheetHeaderCopy: {
     flex: 1,
     minWidth: 0,
     gap: 6,
+    alignItems: 'flex-start',
   },
   sheetTitle: {
     fontFamily: GladFonts.bold,
@@ -685,7 +1000,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sheetScroll: { gap: 14, paddingBottom: 8 },
+  sheetScroll: { gap: 14, paddingBottom: 18 },
+  sheetBody: { gap: 10, paddingBottom: 8 },
   detailCardBox: {
     backgroundColor: GladColors.surface,
     borderRadius: GladRadii.lg,
@@ -698,7 +1014,12 @@ const styles = StyleSheet.create({
     padding: 14,
     gap: 6,
   },
-  bodyText: { fontFamily: GladFonts.regular, fontSize: 13.5, lineHeight: 20, color: GladColors.fgMuted },
+  bodyText: {
+    fontFamily: GladFonts.regular,
+    fontSize: 13.5,
+    lineHeight: 20,
+    color: GladColors.fgMuted,
+  },
   partnerRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -730,23 +1051,116 @@ const styles = StyleSheet.create({
     borderRadius: GladRadii.pill,
     backgroundColor: GladColors.surface2,
   },
-  actionChipText: { fontFamily: GladFonts.semibold, fontSize: 12, color: GladColors.fg },
-  fieldLabel: { fontFamily: GladFonts.semibold, fontSize: 12.5, color: GladColors.fg, marginTop: 4 },
-  tierList: { gap: 8 },
-  tierChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderRadius: GladRadii.md,
+  actionChipActive: { backgroundColor: GladColors.dark },
+  actionChipText: {
+    fontFamily: GladFonts.semibold,
+    fontSize: 12,
+    color: GladColors.fg,
+    textTransform: 'capitalize',
+  },
+  actionChipTextActive: { color: '#FFFFFF' },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  selectChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: GladRadii.pill,
     backgroundColor: GladColors.surface2,
   },
-  tierChipActive: { backgroundColor: GladColors.primary },
-  tierChipText: { fontFamily: GladFonts.semibold, fontSize: 13.5, color: GladColors.fg },
-  tierChipTextActive: { color: '#FFFFFF' },
+  selectChipActive: { backgroundColor: GladColors.primary },
+  selectChipText: {
+    fontFamily: GladFonts.semibold,
+    fontSize: 12,
+    color: GladColors.fgMuted,
+    textTransform: 'capitalize',
+  },
+  selectChipTextActive: { color: '#FFFFFF' },
+  ownerActionsWrap: {
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: GladColors.line,
+  },
+  ownerButtonsRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  editBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: GladColors.primarySoft,
+    borderRadius: GladRadii.pill,
+    paddingVertical: 11,
+  },
+  editBtnText: {
+    fontFamily: GladFonts.bold,
+    fontSize: 13.5,
+    color: GladColors.primary,
+  },
+  deleteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: GladColors.dangerSoft,
+    borderRadius: GladRadii.pill,
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+  },
+  deleteBtnText: {
+    fontFamily: GladFonts.bold,
+    fontSize: 13.5,
+    color: GladColors.danger,
+  },
+  confirmDeleteRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  cancelDeleteBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: GladColors.surface2,
+    borderRadius: GladRadii.pill,
+    paddingVertical: 11,
+  },
+  cancelDeleteText: {
+    fontFamily: GladFonts.semibold,
+    fontSize: 13.5,
+    color: GladColors.fg,
+  },
+  confirmDeleteBtn: {
+    flex: 1.4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: GladColors.danger,
+    borderRadius: GladRadii.pill,
+    paddingVertical: 11,
+  },
+  confirmDeleteText: {
+    fontFamily: GladFonts.bold,
+    fontSize: 13.5,
+    color: '#FFFFFF',
+  },
+  readOnlyNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: GladColors.line,
+  },
+  readOnlyText: {
+    fontFamily: GladFonts.medium,
+    fontSize: 12.5,
+    color: GladColors.fgMuted,
+  },
+  fieldLabel: { fontFamily: GladFonts.semibold, fontSize: 12.5, color: GladColors.fg, marginTop: 4 },
   input: {
-    backgroundColor: GladColors.bg,
+    backgroundColor: GladColors.surface,
     borderRadius: GladRadii.md,
     paddingHorizontal: 14,
     paddingVertical: 12,
@@ -754,7 +1168,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: GladColors.fg,
   },
-  textArea: { minHeight: 96, textAlignVertical: 'top' },
+  textArea: { minHeight: 84, textAlignVertical: 'top' },
   primaryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -763,16 +1177,7 @@ const styles = StyleSheet.create({
     backgroundColor: GladColors.primary,
     borderRadius: GladRadii.pill,
     paddingVertical: 14,
-    marginTop: 4,
+    marginTop: 6,
   },
   primaryBtnText: { fontFamily: GladFonts.bold, color: '#FFFFFF', fontSize: 14.5 },
-  successBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: GladColors.successSoft,
-    borderRadius: GladRadii.lg,
-    padding: 14,
-  },
-  successText: { fontFamily: GladFonts.semibold, color: GladColors.success, fontSize: 13, flex: 1 },
 });
